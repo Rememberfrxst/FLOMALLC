@@ -71,11 +71,13 @@ export const HomeCollection = memo(function HomeCollection({
   title,
   products,
   background,
+  size,
   onShopAll,
 }: {
   title: string;
   products: ApiProduct[];
   background: number;
+  size: number;
   onShopAll: () => void;
 }) {
   if (!products.length) return null;
@@ -87,7 +89,7 @@ export const HomeCollection = memo(function HomeCollection({
       testID={
         title === "New Arrivals" ? "new-arrivals-panel" : "best-sellers-panel"
       }
-      style={s.panel}
+      style={[s.panel, { width: size, height: size }]}
     >
       <Image
         source={background}
@@ -124,7 +126,6 @@ export const HomeCollection = memo(function HomeCollection({
 
 const s = StyleSheet.create({
   panel: {
-    aspectRatio: 1,
     marginBottom: 12,
     padding: 12,
     gap: 9,

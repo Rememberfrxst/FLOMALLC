@@ -730,12 +730,14 @@ export default function Home() {
         title="New Arrivals"
         products={newest}
         background={require("../../assets/collections/floral.webp")}
+        size={width}
         onShopAll={shopNewArrivals}
       />
       <HomeCollection
         title="Best Sellers"
         products={best}
         background={require("../../assets/collections/starlight.webp")}
+        size={width}
         onShopAll={shopBestSellers}
       />
 
