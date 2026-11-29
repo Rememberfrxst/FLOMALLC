@@ -28,6 +28,7 @@ export function StoreHeader({
   back = false,
   inverse = false,
   headerSolid = false,
+  largerSearchButton = false,
   productName,
   onMore,
 }: {
@@ -37,6 +38,7 @@ export function StoreHeader({
   back?: boolean;
   inverse?: boolean;
   headerSolid?: boolean;
+  largerSearchButton?: boolean;
   productName?: string;
   onMore?: () => void;
 }) {
@@ -103,6 +105,7 @@ export function StoreHeader({
       <View
         style={[
           s.search,
+          largerSearchButton && s.largerSearch,
           {
             backgroundColor: "#FFFFFF",
             borderColor: inverse
@@ -140,7 +143,7 @@ export function StoreHeader({
           accessibilityLabel="Submit search"
           hitSlop={6}
           onPress={search}
-          style={s.submit}
+          style={[s.submit, largerSearchButton && s.largerSubmit]}
         >
           <Icon name="search-outline" size={16} color="#FFFFFF" />
         </TouchableOpacity>
@@ -330,6 +333,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 2,
   },
+  largerSearch: { height: 34 },
   searchShadowInverse: {
     shadowColor: "#000000",
     shadowOpacity: 0.14,
@@ -364,6 +368,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  largerSubmit: { width: 48, height: 30, borderRadius: 15 },
   tabs: { gap: 22, paddingHorizontal: 14, height: 42, alignItems: "center" },
   tab: { height: 37, paddingTop: 7, borderBottomWidth: 3 },
   badge: {

@@ -57,7 +57,7 @@ export default function OrderDetailScreen() {
   const order = contextOrder || fetchedOrder;
   const goBackSafely = () => {
     if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/orders');
+    else router.replace('/orders');
   };
 
   if (loading && !desktop) return <PageSkeleton pathname="/order" contentOnly />;

@@ -104,6 +104,7 @@ function RootLayoutNav() {
           options={{ headerShown: false }}
         />
         <Stack.Screen name="order/[id]" options={{ title: "Order Details" }} />
+        <Stack.Screen name="orders" options={{ headerShown: false }} />
         <Stack.Screen
           name="wishlist/index"
           options={{ title: "My Wishlist" }}

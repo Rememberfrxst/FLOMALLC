@@ -1,11 +1,14 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Alert,
+  Linking,
+  Platform,
+  ActivityIndicator,
 } from "react-native";
+import * as Location from "expo-location";
 import { router } from "expo-router";
 import { Text } from "@/components/Text";
 import { TextInput } from "@/components/TextInput";
@@ -17,6 +20,9 @@ export default function Addresses() {
     { user, addAddress, setDefaultAddress } = useAuth();
   const [show, setShow] = useState(false),
     [busy, setBusy] = useState(false),
+    [locating, setLocating] = useState(false),
+    [locationNotice, setLocationNotice] = useState(""),
+    [needsSettings, setNeedsSettings] = useState(false),
     [error, setError] = useState(""),
     [draft, setDraft] = useState({
       line1: "",
@@ -25,6 +31,88 @@ export default function Addresses() {
       state: "",
       pincode: "",
     });
+  const locationInFlight = useRef(false);
+  const fetchCurrentAddress = async () => {
+    if (locationInFlight.current || busy) return;
+    setShow(true);
+    setError("");
+    setLocationNotice("");
+    setNeedsSettings(false);
+    if (Platform.OS === "web") {
+      setError(
+        "Current address lookup is available in the Android and iOS apps. You can enter an address here.",
+      );
+      return;
+    }
+    locationInFlight.current = true;
+    setLocating(true);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (!(await Location.hasServicesEnabledAsync())) {
+        setError("Turn on Location Services on your phone, then try again.");
+        return;
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        setNeedsSettings(!permission.canAskAgain);
+        setError(
+          "Allow location access to fetch your address, or enter it manually.",
+        );
+        return;
+      }
+      const address = await Promise.race([
+        (async () => {
+          const { coords } = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.High,
+          });
+          const [result] = await Location.reverseGeocodeAsync({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+          });
+          return result;
+        })(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("Location lookup timed out")),
+            15_000,
+          );
+        }),
+      ]);
+      if (!address) {
+        setError(
+          "We couldn't find a postal address for this location. Enter it manually or try again.",
+        );
+        return;
+      }
+      const street = [address.streetNumber, address.street]
+        .filter(Boolean)
+        .join(" ");
+      const area = address.district || address.subregion || "";
+      const pin = address.postalCode?.replace(/\s/g, "") ?? "";
+      setDraft((previous) => ({
+        line1: street || address.name || previous.line1,
+        line2: previous.line2 || (area !== address.city ? area : ""),
+        city:
+          address.city ||
+          address.subregion ||
+          address.district ||
+          previous.city,
+        state: address.region || previous.state,
+        pincode: /^\d{6}$/.test(pin) ? pin : previous.pincode,
+      }));
+      setLocationNotice(
+        "Review the address and add your flat or house number if needed.",
+      );
+    } catch {
+      setError(
+        "Could not fetch your current address. Try again or enter it manually.",
+      );
+    } finally {
+      clearTimeout(timeout);
+      locationInFlight.current = false;
+      setLocating(false);
+    }
+  };
   const save = async () => {
     if (
       !draft.line1.trim() ||
@@ -45,6 +133,8 @@ export default function Addresses() {
         isDefault: !user!.addresses.length,
       });
       setShow(false);
+      setLocationNotice("");
+      setDraft({ line1: "", line2: "", city: "", state: "", pincode: "" });
     } catch (e: any) {
       setError(e.message || "Could not save address. Please try again.");
     } finally {
@@ -145,12 +235,54 @@ export default function Addresses() {
           )}
         </View>
       ))}
-      {error && (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={
+          locating ? "Finding your address" : "Fetch Current Address"
+        }
+        accessibilityState={{ disabled: locating || busy, busy: locating }}
+        disabled={locating || busy}
+        onPress={fetchCurrentAddress}
+        style={[
+          s.button,
+          s.locationButton,
+          { borderColor: c.border, backgroundColor: c.card },
+        ]}
+      >
+        {locating ? (
+          <ActivityIndicator size="small" color={c.primary} />
+        ) : (
+          <Icon name="locate-outline" color={c.primary} size={18} />
+        )}
+        <Text
+          style={{ color: c.primary, fontFamily: "GoogleSans_600SemiBold" }}
+        >
+          {locating ? "Finding your address…" : "Fetch Current Address"}
+        </Text>
+      </TouchableOpacity>
+      {error ? (
         <Text
           accessibilityRole="alert"
           style={{ color: c.destructive, marginBottom: 12 }}
         >
           {error}
+        </Text>
+      ) : null}
+      {needsSettings && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => void Linking.openSettings()}
+          style={s.button}
+        >
+          <Text style={{ color: c.primary }}>Open location settings</Text>
+        </TouchableOpacity>
+      )}
+      {!!locationNotice && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: c.mutedForeground, marginBottom: 12 }}
+        >
+          {locationNotice}
         </Text>
       )}
       {show ? (
@@ -171,9 +303,12 @@ export default function Addresses() {
                 {f.label}
               </Text>
               <TextInput
+                editable={!locating && !busy}
                 accessibilityLabel={f.label}
                 value={draft[f.key as keyof typeof draft]}
-                onChangeText={(v) => setDraft({ ...draft, [f.key]: v })}
+                onChangeText={(v) =>
+                  setDraft((previous) => ({ ...previous, [f.key]: v }))
+                }
                 keyboardType={f.key === "pincode" ? "number-pad" : "default"}
                 style={[
                   s.input,
@@ -183,7 +318,7 @@ export default function Addresses() {
             </View>
           ))}
           <TouchableOpacity
-            disabled={busy}
+            disabled={busy || locating}
             onPress={save}
             style={[s.button, { backgroundColor: c.primary }]}
           >
@@ -194,6 +329,8 @@ export default function Addresses() {
         </View>
       ) : (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Add an address"
           onPress={() => setShow(true)}
           style={[
             s.button,
@@ -216,6 +353,12 @@ const s = StyleSheet.create({
   },
   card: { padding: 20, borderWidth: 1, borderRadius: 14, marginBottom: 18 },
   input: { height: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12 },
+  locationButton: {
+    flexDirection: "row",
+    gap: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
   button: {
     padding: 15,
     borderRadius: 10,

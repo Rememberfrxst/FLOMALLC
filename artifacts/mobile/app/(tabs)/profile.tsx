@@ -165,7 +165,7 @@ export default function Me() {
               <Text style={[s.desktopColHeading, { color: c.navy, borderBottomColor: c.border }]}>
                 ORDERS & PREFERENCES
               </Text>
-              {row("Orders and Refunds", () => router.push("/(tabs)/orders"))}
+              {row("Orders and Refunds", () => router.push("/orders"))}
               {row("My Wishlist", () => router.push("/wishlist"))}
               {row(
                 "Offers and Coupons",
@@ -276,7 +276,7 @@ export default function Me() {
         </TouchableOpacity>
       </View>
       <View style={s.group}>
-        {row("Orders and Refunds", () => router.push("/(tabs)/orders"))}
+        {row("Orders and Refunds", () => router.push("/orders"))}
         {row("Customer Care", () => help("support"))}
         {row("My Wishlist", () => router.push("/wishlist"))}
         {row(

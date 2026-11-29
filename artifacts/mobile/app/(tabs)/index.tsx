@@ -34,7 +34,9 @@ import CampaignCarousel, {
 } from "@/components/CampaignCarousel";
 import CategoryThumbnail from "@/components/CategoryThumbnail";
 import StorefrontSkeleton from "@/components/StorefrontSkeleton";
-import ProductFiltersBar, { ProductFilters } from "@/components/ProductFilters";
+import ProductFiltersBar, {
+  ProductFilters,
+} from "@/components/ProductFilters";
 import { useColors } from "@/hooks/useColors";
 import { useDesktopWeb } from "@/hooks/useDesktopWeb";
 import { useStorefront } from "@/hooks/useStorefront";
@@ -114,6 +116,10 @@ export default function Home() {
   const offers = useOffers();
   const requestSequence = useRef(0);
   const pendingPage = useRef<number | null>(null);
+  const catalogueTop = useRef(Infinity);
+  const scrollOffset = useRef(0);
+  const headerPhaseRef = useRef<"hero" | "browse" | "catalogue">("hero");
+  const [headerPhase, setHeaderPhase] = useState(headerPhaseRef.current);
 
   const [cats, setCats] = useState<ApiCategory[]>([]);
   const [banners, setBanners] = useState<ApiBanner[]>([]);
@@ -277,6 +283,19 @@ export default function Home() {
   const heroHeight = desktop
     ? Math.min(480, Math.max(360, width * 0.34))
     : Math.min(330, Math.max(180, width * 0.51));
+
+  const updateHeaderPhase = (offset: number) => {
+    const next =
+      offset >= catalogueTop.current
+        ? "catalogue"
+        : offset >= heroHeight * 0.6
+          ? "browse"
+          : "hero";
+    if (headerPhaseRef.current !== next) {
+      headerPhaseRef.current = next;
+      setHeaderPhase(next);
+    }
+  };
 
   if (initialLoad) {
     return <StorefrontSkeleton desktop={desktop} heroHeight={heroHeight} />;
@@ -613,45 +632,56 @@ export default function Home() {
     { id: "__fandom", name: "Fandom" },
     { id: "__trending", name: "Trending" },
   ];
+  const solidHeader = headerPhase !== "hero";
+  const pinnedFilters = headerPhase === "catalogue";
   const mobileHeader = (
-    <View testID="home-mobile-header" style={s.mobileHeader}>
+    <View
+      testID="home-mobile-header"
+      style={[s.mobileHeader, solidHeader && { backgroundColor: c.card }]}
+    >
       <StoreHeader
-        inverse
+        largerSearchButton
+        inverse={!solidHeader}
         query={query}
         onChangeQuery={setQuery}
         onSearch={(q) => router.push({ pathname: "/products", params: { q } })}
       />
+      <View testID="home-mobile-tabs">
+        <DepartmentTabs
+          inverse={!solidHeader}
+          compact
+          tabs={departments}
+          active={active}
+          onChange={(id) => {
+            if (id === "__offers") router.push("/offers");
+            else if (id === "__trending") browse("popular", "Trending");
+            else if (id === "__fandom") {
+              const fandom = cats.find((cat) => cat.slug === "fandom");
+              if (fandom) browse("popular", "Fandom", fandom.slug);
+              else
+                router.push({
+                  pathname: "/products",
+                  params: { title: "Fandom", edit: "fandom" },
+                });
+            } else setActive(id);
+          }}
+        />
+      </View>
+      {pinnedFilters && (
+        <View testID="home-sticky-filters">
+          <ProductFiltersBar value={filters} onChange={setFilters} />
+        </View>
+      )}
     </View>
   );
   const mobileIntro = (
-    <>
-      <View style={{ marginTop: -STORE_HEADER_HEIGHT }}>
+    <View>
+      <View style={{ marginTop: -(STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT) }}>
         <CampaignCarousel
           banners={[...seasonalBanners, ...banners]}
           height={heroHeight + STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
           headerSpace={STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
         />
-        <View testID="home-mobile-tabs" style={s.overlaidTabs}>
-          <DepartmentTabs
-            inverse
-            compact
-            tabs={departments}
-            active={active}
-            onChange={(id) => {
-              if (id === "__offers") router.push("/offers");
-              else if (id === "__trending") browse("popular", "Trending");
-              else if (id === "__fandom") {
-                const fandom = cats.find((cat) => cat.slug === "fandom");
-                if (fandom) browse("popular", "Fandom", fandom.slug);
-                else
-                  router.push({
-                    pathname: "/products",
-                    params: { title: "Fandom", edit: "fandom" },
-                  });
-              } else setActive(id);
-            }}
-          />
-        </View>
       </View>
       <OfferTicket
         title={offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
@@ -757,6 +787,11 @@ export default function Home() {
       )}
 
       <View
+        testID="home-catalogue-heading"
+        onLayout={(event) => {
+          catalogueTop.current = event.nativeEvent.layout.y;
+          updateHeaderPhase(scrollOffset.current);
+        }}
         style={[
           s.catalogueHeader,
           { backgroundColor: c.card, borderColor: c.border },
@@ -770,9 +805,11 @@ export default function Home() {
         >
           Recommended for you
         </Text>
-        <ProductFiltersBar value={filters} onChange={setFilters} />
+        {!pinnedFilters && (
+          <ProductFiltersBar value={filters} onChange={setFilters} />
+        )}
       </View>
-    </>
+    </View>
   );
   const mobileFooter = (
     <View style={s.mobileSection}>
@@ -812,11 +849,18 @@ export default function Home() {
         onRefresh={load}
         renderFeed={(scrollProps) => (
           <ProductFeed
-            scrollProps={scrollProps}
+            scrollProps={{
+              ...scrollProps,
+              onScroll: (event) => {
+                scrollProps.onScroll?.(event);
+                scrollOffset.current = event.nativeEvent.contentOffset.y;
+                updateHeaderPhase(scrollOffset.current);
+              },
+            }}
             stickyHeader
             contentContainerStyle={s.feedContent}
             rowStyle={s.feedRow}
-            products={loading || error ? [] : gridProducts}
+            products={error ? [] : gridProducts}
             header={mobileHeader}
             intro={mobileIntro}
             footer={mobileFooter}
@@ -1016,12 +1060,6 @@ const s = StyleSheet.create({
   },
 
   mobileHeader: { backgroundColor: "transparent" },
-  overlaidTabs: {
-    position: "absolute",
-    top: STORE_HEADER_HEIGHT,
-    left: 0,
-    right: 0,
-  },
   mobileSection: { padding: 12, gap: 12 },
   mobileTitle: {
     fontSize: 21,

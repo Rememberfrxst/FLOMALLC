@@ -231,7 +231,7 @@ export function DesktopStoreFooter() {
 
           <View style={s.footerColumn}>
             <Text style={s.columnTitle}>Help</Text>
-            <FooterLink onPress={() => router.push("/(tabs)/orders")}>
+            <FooterLink onPress={() => router.push("/orders")}>
               Track Your Order
             </FooterLink>
             <FooterLink onPress={() => router.push("/help")}>

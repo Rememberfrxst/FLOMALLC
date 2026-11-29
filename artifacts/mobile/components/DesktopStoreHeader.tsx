@@ -164,7 +164,7 @@ export function DesktopStoreHeader({
                   accessibilityRole="link"
                   onPress={() => {
                     closeImmediately();
-                    router.push("/(tabs)/orders");
+                    router.push("/orders");
                   }}
                 >
                   <Text style={[s.utilityLink, { color: c.mutedForeground }]}>

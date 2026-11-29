@@ -1,10 +1,11 @@
 import { PageSkeleton } from "@/components/PageSkeleton";
 import React, { useState, useEffect, useCallback } from 'react';
-import { Platform, ScrollView, StyleSheet, TouchableOpacity, View, Image, ActivityIndicator } from 'react-native';
+import { ScrollView, StyleSheet, TouchableOpacity, View, Image, ActivityIndicator } from 'react-native';
 import { Text } from '@/components/Text';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SvgIcon from '@/components/SvgIcon';
+import { Icon } from "@/components/StoreIcon";
 import { useColors } from '@/hooks/useColors';
 import { formatPrice, Order } from '@/constants/data';
 import { api, getAccessToken } from '@/services/api';
@@ -106,8 +107,7 @@ export default function OrdersScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const desktop = useDesktopWeb();
-  const isWeb = Platform.OS === 'web';
-  const topPad = isWeb ? 67 : insets.top;
+  const topPad = insets.top;
   const [tab, setTab] = useState<'active' | 'past'>('active');
 
   const { user } = useAuth();
@@ -153,6 +153,19 @@ export default function OrdersScreen() {
   const active = orders.filter(o => !['delivered', 'cancelled'].includes(o.status));
   const past = orders.filter(o => ['delivered', 'cancelled'].includes(o.status));
   const shown = tab === 'active' ? active : past;
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/profile");
+  };
+  const mobileTitle = (
+    <View style={styles.mobileTitleRow}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back"
+        onPress={goBack} hitSlop={8} style={styles.backButton}>
+        <Icon name="chevron-back" size={22} color={colors.foreground} />
+      </TouchableOpacity>
+      <Text style={[styles.title, { color: colors.foreground }]}>My Orders</Text>
+    </View>
+  );
 
   if (desktop) {
     return (
@@ -237,7 +250,7 @@ export default function OrdersScreen() {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={[styles.header, { paddingTop: topPad + 10, backgroundColor: colors.card, borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
-          <Text style={[styles.title, { color: colors.foreground }]}>My Orders</Text>
+          {mobileTitle}
         </View>
         <View style={[styles.empty, { flex: 1, justifyContent: 'center', paddingTop: 0 }]}>
           <View style={[styles.emptyIcon, { backgroundColor: colors.muted }]}>
@@ -255,7 +268,7 @@ export default function OrdersScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: topPad + 10, backgroundColor: colors.card, borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
-        <Text style={[styles.title, { color: colors.foreground }]}>My Orders</Text>
+        {mobileTitle}
         <View style={[styles.tabs, { backgroundColor: colors.muted }]}>
           <TouchableOpacity
             style={[styles.tabBtn, tab === 'active' && { backgroundColor: colors.card }]}
@@ -294,7 +307,7 @@ export default function OrdersScreen() {
           ) : (
             shown.map(order => <OrderCard key={order.id} order={order} />)
           )}
-          <View style={{ height: isWeb ? 100 : 100 }} />
+          <View style={{ height: 100 }} />
         </ScrollView>
       )}
     </View>
@@ -302,6 +315,8 @@ export default function OrdersScreen() {
 }
 
 const styles = StyleSheet.create({
+  mobileTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  backButton: { width: 36, height: 40, justifyContent: "center", alignItems: "center" },
   container: { flex: 1 },
   desktopWrap: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingHorizontal: 28, paddingVertical: 28, minHeight: 500 },
   desktopTopBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 16, borderBottomWidth: 1, marginBottom: 24 },
