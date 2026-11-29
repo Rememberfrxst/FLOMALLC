@@ -140,7 +140,7 @@ export default function CartScreen() {
                       >
                         <TouchableOpacity onPress={() => router.push(`/product/${item.product.id}`)}>
                           <Image
-                            source={item.product.image}
+                            source={item.product.thumbnail || item.product.image}
                             style={styles.desktopBagImage}
                             contentFit="cover"
                             transition={160}
@@ -455,7 +455,7 @@ export default function CartScreen() {
               )}
               <View style={styles.cartItem}>
                 <Image
-                  source={item.product.image}
+                  source={item.product.thumbnail || item.product.image}
                   style={styles.itemImage}
                   contentFit="cover"
                   transition={200}

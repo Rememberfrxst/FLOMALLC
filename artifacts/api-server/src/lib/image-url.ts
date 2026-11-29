@@ -39,3 +39,29 @@ export function resolveProductImageUrl(
   const origin = apiOriginForRequest(req);
   return origin ? `${origin}${value}` : value;
 }
+
+export function catalogueImageFields(req: Request, value?: string | null) {
+  const imageUrl = resolveProductImageUrl(req, value);
+  if (!imageUrl) return { imageUrl };
+
+  try {
+    const url = new URL(imageUrl);
+    if (isLocalProductImageUrl(url.pathname) && !url.search) {
+      url.searchParams.set("size", "card");
+      return { imageUrl, thumbnailUrl: url.href };
+    }
+    if (
+      url.origin === "https://images.unsplash.com" &&
+      /^\/photo-[\w-]+$/.test(url.pathname) &&
+      !url.searchParams.has("s")
+    ) {
+      url.searchParams.set("w", "480");
+      url.searchParams.delete("h");
+      url.searchParams.set("q", "74");
+      return { imageUrl, thumbnailUrl: url.href };
+    }
+  } catch {
+    // Relative and nonstandard URLs keep their original rendering behavior.
+  }
+  return { imageUrl };
+}

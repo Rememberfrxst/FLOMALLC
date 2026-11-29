@@ -636,6 +636,7 @@ export interface ApiProduct {
   specifications?: Record<string, string>;
   tags?: string[];
   images?: ApiProductImage[];
+  thumbnailUrl?: string;
   variants?: ApiProductVariant[];
   variantCount?: number;
   category?: ApiCategory;
@@ -794,6 +795,7 @@ export function mapApiProduct(p: ApiProduct & { imageUrl?: string }): Product {
     stock: p.stock ?? 0,
     description: p.description ?? "",
     image: imageUrl,
+    thumbnail: p.thumbnailUrl,
     tags: p.tags ?? [],
     isExpress: false,
     specifications: p.specifications ?? {},

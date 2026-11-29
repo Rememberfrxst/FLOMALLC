@@ -28,6 +28,7 @@ export default function ProductCard({
   desktop = false,
 }: Props) {
   const c = useColors();
+  const image = p.thumbnail || p.image;
   const cart = useCart();
   const offers = useOffers();
   const offer = bestOffer(p.price, offers);
@@ -36,7 +37,7 @@ export default function ProductCard({
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => setFailed(false), [p.image]);
+  useEffect(() => setFailed(false), [image]);
 
   const quickAdd = async () => {
     if (p.variantCount) {
@@ -71,9 +72,11 @@ export default function ProductCard({
             activeOpacity={0.94}
             style={StyleSheet.absoluteFill}
           >
-            {p.image && !failed ? (
+            {image && !failed ? (
               <Image
-                source={p.image}
+                source={image}
+                cachePolicy="memory-disk"
+                recyclingKey={image}
                 style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 transition={120}
@@ -227,9 +230,11 @@ export default function ProductCard({
           activeOpacity={0.94}
           style={StyleSheet.absoluteFill}
         >
-          {p.image && !failed ? (
+          {image && !failed ? (
             <Image
-              source={p.image}
+              source={image}
+              cachePolicy="memory-disk"
+              recyclingKey={image}
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               transition={120}

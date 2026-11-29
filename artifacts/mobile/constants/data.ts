@@ -13,6 +13,7 @@ export interface Product {
   stock: number;
   description: string;
   image: string;
+  thumbnail?: string;
   tags: string[];
   isExpress: boolean;
   specifications: Record<string, string>;

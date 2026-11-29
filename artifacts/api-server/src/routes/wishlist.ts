@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { wishlists, products, productImages } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, AuthRequest } from "../middlewares/auth";
-import { resolveProductImageUrl } from "../lib/image-url";
+import { catalogueImageFields } from "../lib/image-url";
 
 const router = Router();
 
@@ -48,7 +48,7 @@ router.get("/", requireAuth, async (req: AuthRequest, res) => {
       ...i,
       product: {
         ...i.product,
-        imageUrl: resolveProductImageUrl(req, imageMap.get(i.productId)),
+        ...catalogueImageFields(req, imageMap.get(i.productId)),
       },
     }));
 

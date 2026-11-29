@@ -1,6 +1,10 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
 const testUrl = process.env.TEST_DATABASE_URL;
 if (!testUrl || !new URL(testUrl).pathname.endsWith("_test"))
   throw new Error(
@@ -9,6 +13,8 @@ if (!testUrl || !new URL(testUrl).pathname.endsWith("_test"))
 process.env.DATABASE_URL = testUrl;
 process.env.JWT_SECRET = randomBytes(32).toString("hex");
 process.env.REFRESH_SECRET = randomBytes(32).toString("hex");
+const imageDirectory = await mkdtemp(join(tmpdir(), "floma-upload-test-"));
+process.env.LOCAL_PRODUCT_IMAGE_DIR = imageDirectory;
 const { default: app } = await import("../src/app");
 const { db, pool } = await import("@workspace/db");
 const { users } = await import("@workspace/db/schema");
@@ -34,6 +40,7 @@ after(async () => {
     server.close((e) => (e ? reject(e) : resolve())),
   );
   await pool.end();
+  await rm(imageDirectory, { recursive: true, force: true });
 });
 const base = `http://127.0.0.1:${(server.address() as any).port}/api`;
 async function request(
@@ -59,7 +66,54 @@ async function request(
   );
   return result;
 }
-await test("owner-only administration, catalog, campaign schedules and coupon checkout", async () => {
+test("local catalogue images serve smaller WebP cards and preserve originals", async () => {
+  const { accessToken } = await request("/auth/admin-login", "POST", {
+    email: ownerEmail,
+    password,
+  });
+  const original = await sharp({
+    create: { width: 1600, height: 2000, channels: 3, background: "#C10015" },
+  })
+    .png()
+    .toBuffer();
+  const form = new FormData();
+  form.set(
+    "file",
+    new Blob([new Uint8Array(original)], { type: "image/png" }),
+    "product.png",
+  );
+  const uploaded = await fetch(base + "/uploads/local-product-image", {
+    method: "POST",
+    body: form,
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  assert.equal(uploaded.status, 201);
+  const path = new URL((await uploaded.json()).url).pathname.replace(
+    /^\/api/,
+    "",
+  );
+  const fullSize = await fetch(base + path);
+  assert.equal(fullSize.status, 200);
+  assert.deepEqual(Buffer.from(await fullSize.arrayBuffer()), original);
+
+  const thumbnail = await fetch(base + path + "?size=card");
+  assert.equal(thumbnail.status, 200);
+  assert.equal(thumbnail.headers.get("content-type"), "image/webp");
+  const bytes = Buffer.from(await thumbnail.arrayBuffer());
+  assert.ok(bytes.length < original.length);
+  const { width, height } = await sharp(bytes).metadata();
+  assert.deepEqual([width, height], [480, 600]);
+
+  const legacy = `${randomUUID()}.png`;
+  await writeFile(join(imageDirectory, legacy), original);
+  const legacyThumbnail = await fetch(
+    base + `/uploads/local-products/${legacy}?size=card`,
+  );
+  assert.equal(legacyThumbnail.status, 200);
+  assert.deepEqual(Buffer.from(await legacyThumbnail.arrayBuffer()), original);
+});
+
+test("owner-only administration, catalog, campaign schedules and coupon checkout", async () => {
   const owner = await request("/auth/admin-login", "POST", {
     email: ownerEmail,
     password,

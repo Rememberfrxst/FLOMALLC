@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { db } from "@workspace/db";
 import { productImages, users } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -14,6 +14,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import crypto from "crypto";
 import path from "path";
 import multer from "multer";
+import sharp from "sharp";
 import { apiOriginForRequest, isLocalProductImageUrl } from "../lib/image-url";
 
 // ─── S3 Client (only initialise when env vars are present) ──────────────────
@@ -112,10 +113,19 @@ router.get("/local-products/:filename", (req, res) => {
   // different origin (for example localhost:8081 -> 192.168.x.x:3001).
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-  res.sendFile(path.join(LOCAL_PRODUCT_IMAGES_DIR, filename), (error) => {
+  const sendOriginal = () => res.sendFile(path.join(LOCAL_PRODUCT_IMAGES_DIR, filename), (error) => {
     const statusCode = (error as (Error & { statusCode?: number }) | undefined)
       ?.statusCode;
     if (error && !res.headersSent) res.sendStatus(statusCode === 404 ? 404 : 500);
+  });
+  if (req.query.size !== "card") {
+    sendOriginal();
+    return;
+  }
+  res.sendFile(path.join(LOCAL_PRODUCT_IMAGES_DIR, `${filename}.card.webp`), error => {
+    if (!error || res.headersSent) return;
+    if ((error as Error & { statusCode?: number }).statusCode === 404) sendOriginal();
+    else res.sendStatus(500);
   });
 });
 
@@ -151,13 +161,31 @@ router.post(
       const origin = apiOriginForRequest(req);
       const url = `${origin}/api/uploads/local-products/${filename}`;
       void (async () => {
+        let thumbnail: Buffer | undefined;
+        try {
+          // Run the resize and WebP encoding in Sharp's native pipeline once per upload.
+          thumbnail = await sharp(file.buffer, { limitInputPixels: 24_000_000 })
+            .autoOrient()
+            .resize({ width: 480, height: 640, fit: "inside", withoutEnlargement: true })
+            .webp({ quality: 78 })
+            .toBuffer();
+        } catch {
+          // Images outside the thumbnail decoder's limits still use the original.
+        }
+
+        const originalPath = path.join(LOCAL_PRODUCT_IMAGES_DIR, filename);
+        const thumbnailPath = `${originalPath}.card.webp`;
+        let savedThumbnail = false;
         try {
           await mkdir(LOCAL_PRODUCT_IMAGES_DIR, { recursive: true });
-          await writeFile(path.join(LOCAL_PRODUCT_IMAGES_DIR, filename), file.buffer, {
-            flag: "wx",
-          });
+          if (thumbnail && thumbnail.length < file.buffer.length) {
+            await writeFile(thumbnailPath, thumbnail, { flag: "wx" });
+            savedThumbnail = true;
+          }
+          await writeFile(originalPath, file.buffer, { flag: "wx" });
           res.status(201).json({ url });
         } catch (writeError) {
+          if (savedThumbnail) await unlink(thumbnailPath).catch(() => {});
           console.error("Local product image save error:", writeError);
           res.status(500).json({ error: "Could not save product image" });
         }

@@ -11,7 +11,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, desc, sql, inArray, ne } from "drizzle-orm";
 import { requireAuth, AuthRequest } from "../middlewares/auth";
-import { resolveProductImageUrl } from "../lib/image-url";
+import { catalogueImageFields } from "../lib/image-url";
 
 const router = Router();
 
@@ -34,7 +34,7 @@ async function attachPrimaryImages(rows: any[], req: Request) {
   const imageMap = new Map(images.map((i) => [i.productId, i.url]));
   return rows.map((p) => ({
     ...p,
-    imageUrl: resolveProductImageUrl(req, imageMap.get(p.id)),
+    ...catalogueImageFields(req, imageMap.get(p.id)),
   }));
 }
 

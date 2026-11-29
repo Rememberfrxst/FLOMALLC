@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   View,
   ScrollView,
@@ -9,7 +15,7 @@ import {
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { Text } from "@/components/Text";
 import { Icon } from "@/components/StoreIcon";
 import { ProductGrid, LoadState, openBanner } from "@/components/ShopUI";
@@ -21,6 +27,7 @@ import {
   COMPACT_TABS_HEIGHT,
 } from "@/components/StoreHeader";
 import { OfferTicket } from "@/components/OfferTicket";
+import { HomeCollection } from "@/components/HomeCollection";
 import { HomeFashionEdits } from "@/components/HomeFashionEdits";
 import CampaignCarousel, {
   type CampaignSlide,
@@ -145,12 +152,20 @@ export default function Home() {
     setLoading(true);
     setError(false);
     try {
+      const catalogueRequest = api.products.list({ ...params, limit: 20 });
+      const unfilteredPopular =
+        params.sort === "popular" &&
+        params.minPrice === undefined &&
+        params.maxPrice === undefined &&
+        !params.inStock;
       const [p, cat, b, n, top] = await Promise.all([
-        api.products.list({ ...params, limit: 20 }),
+        catalogueRequest,
         api.categories.list(),
         api.banners.list(),
         api.products.list({ category: active, sort: "newest", limit: 8 }),
-        api.products.list({ category: active, sort: "popular", limit: 12 }),
+        unfilteredPopular
+          ? catalogueRequest
+          : api.products.list({ category: active, sort: "popular", limit: 12 }),
       ]);
       if (sequence !== requestSequence.current) return;
       setCatalogue(
@@ -159,7 +174,7 @@ export default function Home() {
       setCats(cat);
       setBanners(b);
       setNewest(n.data);
-      setBest(top.data);
+      setBest(top.data.slice(0, 12));
       setPage(1);
       setMore(p.hasMore ?? p.data.length === 20);
     } catch {
@@ -172,14 +187,26 @@ export default function Home() {
     }
   }, [params, active]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-      return () => {
-        requestSequence.current++;
-      };
-    }, [load]),
-  );
+  useEffect(() => {
+    void load();
+    return () => {
+      requestSequence.current++;
+    };
+  }, [load]);
+
+  const shopNewArrivals = useCallback(() => {
+    router.push({
+      pathname: "/products",
+      params: { sort: "newest", title: "New Arrivals", category: active },
+    });
+  }, [active]);
+
+  const shopBestSellers = useCallback(() => {
+    router.push({
+      pathname: "/products",
+      params: { sort: "popular", title: "Best Sellers", category: active },
+    });
+  }, [active]);
 
   const loadMore = async () => {
     const sequence = requestSequence.current;
@@ -586,23 +613,6 @@ export default function Home() {
     { id: "__fandom", name: "Fandom" },
     { id: "__trending", name: "Trending" },
   ];
-  const sections = [
-    {
-      title: "New Arrivals",
-      products: newest,
-      sort: "newest",
-      color: "#542235",
-      background: require("../../assets/collections/floral.webp"),
-    },
-    {
-      title: "Best Sellers",
-      products: best,
-      sort: "popular",
-      color: "#481022",
-      background: require("../../assets/collections/starlight.webp"),
-    },
-  ];
-
   const mobileHeader = (
     <View testID="home-mobile-header" style={s.mobileHeader}>
       <StoreHeader
@@ -716,85 +726,18 @@ export default function Home() {
         </TouchableOpacity>
       </View>
 
-      {sections
-        .filter((section) => section.products.length > 0)
-        .map((section) => (
-          <View
-            key={section.sort}
-            style={[s.collection, { backgroundColor: section.color }]}
-          >
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Image
-                source={section.background}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                accessibilityIgnoresInvertColors
-              />
-              <LinearGradient
-                colors={[
-                  "rgba(29,5,14,0.92)",
-                  "rgba(29,5,14,0)",
-                  "rgba(29,5,14,0.2)",
-                ]}
-                locations={[0, 0.34, 1]}
-                style={StyleSheet.absoluteFill}
-              />
-            </View>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={`Shop all ${section.title.toLowerCase()}`}
-              onPress={() => browse(section.sort, section.title, active)}
-              style={s.collectionHead}
-            >
-              <Text style={[s.mobileTitle, { color: "#FFFFFF" }]}>
-                {section.title}
-              </Text>
-              <Text style={s.collectionLink}>Shop all ›</Text>
-            </TouchableOpacity>
-            <View style={s.collectionGrid}>
-              {[0, 2].map((start) => (
-                <View key={start} style={s.collectionRow}>
-                  {section.products.slice(start, start + 2).map((product) => (
-                    <TouchableOpacity
-                      key={product.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={product.name}
-                      onPress={() => router.push(`/product/${product.id}`)}
-                      style={[s.collectionItem, { backgroundColor: c.card }]}
-                    >
-                      <Image
-                        source={getProductThumb(product) || undefined}
-                        style={[
-                          s.collectionImage,
-                          { backgroundColor: c.secondary },
-                        ]}
-                        contentFit="cover"
-                      />
-                      <View
-                        style={[
-                          s.collectionDetails,
-                          { backgroundColor: c.card },
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{ color: c.foreground, fontSize: 11 }}
-                        >
-                          {product.name}
-                        </Text>
-                        <Text
-                          style={[s.collectionPrice, { color: c.foreground }]}
-                        >
-                          {formatPrice(Number(product.price))}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              ))}
-            </View>
-          </View>
-        ))}
+      <HomeCollection
+        title="New Arrivals"
+        products={newest}
+        background={require("../../assets/collections/floral.webp")}
+        onShopAll={shopNewArrivals}
+      />
+      <HomeCollection
+        title="Best Sellers"
+        products={best}
+        background={require("../../assets/collections/starlight.webp")}
+        onShopAll={shopBestSellers}
+      />
 
       {banners.length > 1 && (
         <CampaignCarousel
@@ -1104,45 +1047,6 @@ const s = StyleSheet.create({
   },
   benefit: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
   benefitText: { flex: 1, fontSize: 11, fontFamily: "GoogleSans_600SemiBold" },
-  collection: {
-    aspectRatio: 1,
-    marginHorizontal: 12,
-    marginBottom: 12,
-    padding: 12,
-    borderRadius: 8,
-    overflow: "hidden",
-    gap: 10,
-  },
-  collectionHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  collectionLink: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontFamily: "GoogleSans_600SemiBold",
-  },
-  collectionGrid: { flex: 1, aspectRatio: 1, alignSelf: "center", gap: 6 },
-  collectionRow: { flex: 1, flexDirection: "row", gap: 6 },
-  collectionItem: {
-    height: "100%",
-    aspectRatio: 1,
-    minWidth: 0,
-    borderRadius: 4,
-    overflow: "hidden",
-  },
-  collectionImage: { width: "100%", aspectRatio: 1 },
-  collectionDetails: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 6,
-    gap: 2,
-  },
-  collectionPrice: { fontSize: 12, fontFamily: "GoogleSans_700Bold" },
   catalogueHeader: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 14,
