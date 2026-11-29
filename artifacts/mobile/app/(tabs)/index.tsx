@@ -19,6 +19,7 @@ import {
   STORE_HEADER_HEIGHT,
   COMPACT_TABS_HEIGHT,
 } from "@/components/StoreHeader";
+import { OfferTicket } from "@/components/OfferTicket";
 import { HomeFashionEdits } from "@/components/HomeFashionEdits";
 import CampaignCarousel, {
   type CampaignSlide,
@@ -607,22 +608,11 @@ export default function Home() {
             />
           </View>
         </View>
-        <TouchableOpacity
-          accessibilityRole="button"
+        <OfferTicket
+          title={offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
+          code={offer?.code}
           onPress={() => router.push("/offers")}
-          style={s.savingsStrip}
-        >
-          <Icon name="pricetag-outline" size={19} color="#141216" />
-          <Text adjustsFontSizeToFit numberOfLines={1} style={s.savingsText}>
-            {offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
-          </Text>
-          {offer && (
-            <View style={s.couponStub}>
-              <Text style={s.codeLabel}>USE CODE</Text>
-              <Text style={s.couponCode}>{offer.code}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
+        />
         {!active ? (
           <HomeFashionEdits />
         ) : (
@@ -1013,43 +1003,6 @@ const s = StyleSheet.create({
     fontSize: 21,
     fontFamily: "GoogleSans_700Bold",
     letterSpacing: -0.45,
-  },
-  savingsStrip: {
-    backgroundColor: "#DDFF42",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 8,
-    minHeight: 54,
-  },
-  savingsText: {
-    flex: 1,
-    color: "#121410",
-    fontFamily: "GoogleSans_700Bold",
-    fontSize: 24,
-    letterSpacing: -0.85,
-  },
-  couponStub: {
-    paddingLeft: 12,
-    borderLeftWidth: 1,
-    borderColor: "#7D9425",
-    alignItems: "center",
-    gap: 1,
-  },
-  codeLabel: {
-    color: "#233000",
-    fontSize: 9,
-    letterSpacing: 1,
-    fontFamily: "GoogleSans_700Bold",
-  },
-  couponCode: {
-    backgroundColor: "#151713",
-    color: "#F3FFD0",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    fontSize: 12,
-    fontFamily: "GoogleSans_700Bold",
-    borderRadius: 3,
   },
   categoryGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 12 },
   categoryTile: {

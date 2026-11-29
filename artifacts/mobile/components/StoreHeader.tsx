@@ -142,7 +142,7 @@ export function StoreHeader({
           onPress={search}
           style={s.submit}
         >
-          <Icon name="search-outline" size={20} color="#0F172A" />
+          <Icon name="search-outline" size={16} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
 
@@ -355,10 +355,12 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   submit: {
-    width: 36,
-    height: 30,
+    width: 42,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#111111",
     flexShrink: 0,
-    marginRight: 4,
+    marginRight: 2,
     alignItems: "center",
     justifyContent: "center",
   },
