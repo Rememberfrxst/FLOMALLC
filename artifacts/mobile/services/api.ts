@@ -292,7 +292,10 @@ export const api = {
 
   // Products
   products: {
-    list: async (params?: Record<string, string | number | boolean>, signal?: AbortSignal) => {
+    list: async (
+      params?: Record<string, string | number | boolean>,
+      signal?: AbortSignal,
+    ): Promise<{ data: ApiProduct[]; total?: number; page: number; limit: number; hasMore?: boolean }> => {
       const qs = params
         ? "?" +
           new URLSearchParams(
@@ -307,6 +310,7 @@ export const api = {
           total: number;
           page: number;
           limit: number;
+          hasMore?: boolean;
         }>(`/products${qs}`, { auth: false, signal });
         if (
           res.data.length === 0 &&

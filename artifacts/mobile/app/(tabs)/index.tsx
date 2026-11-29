@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   View,
   ScrollView,
@@ -13,6 +13,7 @@ import { router, useFocusEffect } from "expo-router";
 import { Text } from "@/components/Text";
 import { Icon } from "@/components/StoreIcon";
 import { ProductGrid, LoadState, openBanner } from "@/components/ShopUI";
+import { ProductFeed } from "@/components/ProductFeed";
 import {
   StoreHeader,
   DepartmentTabs,
@@ -105,10 +106,13 @@ export default function Home() {
   const store = useStorefront();
   const offers = useOffers();
   const requestSequence = useRef(0);
+  const pendingPage = useRef<number | null>(null);
 
   const [cats, setCats] = useState<ApiCategory[]>([]);
   const [banners, setBanners] = useState<ApiBanner[]>([]);
-  const [products, setProducts] = useState<ApiProduct[]>([]);
+  const [catalogue, setCatalogue] = useState<
+    { product: ApiProduct; card: ReturnType<typeof mapApiProduct> }[]
+  >([]);
   const [newest, setNewest] = useState<ApiProduct[]>([]);
   const [best, setBest] = useState<ApiProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -118,19 +122,26 @@ export default function Home() {
   const [page, setPage] = useState(1);
   const [more, setMore] = useState(false);
   const [fetchingMore, setFetchingMore] = useState(false);
+  const [pageError, setPageError] = useState(false);
   const [query, setQuery] = useState("");
   const [initialLoad, setInitialLoad] = useState(true);
 
-  const params = {
-    category: active,
-    sort: filters.sort,
-    ...(filters.minPrice !== undefined ? { minPrice: filters.minPrice } : {}),
-    ...(filters.maxPrice !== undefined ? { maxPrice: filters.maxPrice } : {}),
-    ...(filters.inStock ? { inStock: true } : {}),
-  };
+  const params = useMemo(
+    () => ({
+      category: active,
+      sort: filters.sort,
+      ...(filters.minPrice !== undefined ? { minPrice: filters.minPrice } : {}),
+      ...(filters.maxPrice !== undefined ? { maxPrice: filters.maxPrice } : {}),
+      ...(filters.inStock ? { inStock: true } : {}),
+    }),
+    [active, filters.sort, filters.minPrice, filters.maxPrice, filters.inStock],
+  );
 
   const load = useCallback(async () => {
     const sequence = ++requestSequence.current;
+    pendingPage.current = null;
+    setFetchingMore(false);
+    setPageError(false);
     setLoading(true);
     setError(false);
     try {
@@ -142,13 +153,15 @@ export default function Home() {
         api.products.list({ category: active, sort: "popular", limit: 12 }),
       ]);
       if (sequence !== requestSequence.current) return;
-      setProducts(p.data);
+      setCatalogue(
+        p.data.map((product) => ({ product, card: mapApiProduct(product) })),
+      );
       setCats(cat);
       setBanners(b);
       setNewest(n.data);
       setBest(top.data);
       setPage(1);
-      setMore(p.data.length === 20);
+      setMore(p.hasMore ?? p.data.length === 20);
     } catch {
       if (sequence === requestSequence.current) setError(true);
     } finally {
@@ -157,13 +170,7 @@ export default function Home() {
         setInitialLoad(false);
       }
     }
-  }, [
-    active,
-    filters.sort,
-    filters.minPrice,
-    filters.maxPrice,
-    filters.inStock,
-  ]);
+  }, [params, active]);
 
   useFocusEffect(
     useCallback(() => {
@@ -176,7 +183,10 @@ export default function Home() {
 
   const loadMore = async () => {
     const sequence = requestSequence.current;
+    if (pendingPage.current !== null || loading || !more) return;
+    pendingPage.current = sequence;
     setFetchingMore(true);
+    setPageError(false);
     try {
       const result = await api.products.list({
         ...params,
@@ -184,13 +194,25 @@ export default function Home() {
         limit: 20,
       });
       if (sequence !== requestSequence.current) return;
-      setProducts((p) => [...p, ...result.data]);
+      const next = result.data.map((product) => ({
+        product,
+        card: mapApiProduct(product),
+      }));
+      setCatalogue((current) => {
+        const seen = new Set(current.map(({ product }) => product.id));
+        return current.concat(
+          next.filter(({ product }) => !seen.has(product.id)),
+        );
+      });
       setPage((p) => p + 1);
-      setMore(result.data.length === 20);
+      setMore(result.hasMore ?? result.data.length === 20);
     } catch {
-      if (sequence === requestSequence.current) setError(true);
+      if (sequence === requestSequence.current) setPageError(true);
     } finally {
-      setFetchingMore(false);
+      if (pendingPage.current === sequence) {
+        pendingPage.current = null;
+        setFetchingMore(false);
+      }
     }
   };
 
@@ -205,12 +227,26 @@ export default function Home() {
   const browse = (sort: string, title: string, category = "") =>
     router.push({ pathname: "/products", params: { sort, title, category } });
 
-  const allLoaded = [
-    ...new Map(
-      [...products, ...best, ...newest].map((p) => [p.id, p]),
-    ).values(),
-  ];
-  const featured = allLoaded.filter((p) => p.isFeatured);
+  const products = useMemo(
+    () => catalogue.map(({ product }) => product),
+    [catalogue],
+  );
+  const gridProducts = useMemo(
+    () => catalogue.map(({ card }) => card),
+    [catalogue],
+  );
+  const allLoaded = useMemo(
+    () => [
+      ...new Map(
+        [...products, ...best, ...newest].map((p) => [p.id, p]),
+      ).values(),
+    ],
+    [products, best, newest],
+  );
+  const featured = useMemo(
+    () => allLoaded.filter((p) => p.isFeatured),
+    [allLoaded],
+  );
   const heroHeight = desktop
     ? Math.min(480, Math.max(360, width * 0.34))
     : Math.min(330, Math.max(180, width * 0.51));
@@ -552,260 +588,303 @@ export default function Home() {
   ];
   const sections = [
     {
-      title: "New arrivals",
+      title: "New Arrivals",
       products: newest,
       sort: "newest",
       color: "#542235",
+      background: require("../../assets/collections/floral.webp"),
     },
     {
-      title: "Best sellers",
+      title: "Best Sellers",
       products: best,
       sort: "popular",
-      color: "#233B38",
+      color: "#481022",
+      background: require("../../assets/collections/starlight.webp"),
     },
   ];
+
+  const mobileHeader = (
+    <View testID="home-mobile-header" style={s.mobileHeader}>
+      <StoreHeader
+        inverse
+        query={query}
+        onChangeQuery={setQuery}
+        onSearch={(q) => router.push({ pathname: "/products", params: { q } })}
+      />
+    </View>
+  );
+  const mobileIntro = (
+    <>
+      <View style={{ marginTop: -STORE_HEADER_HEIGHT }}>
+        <CampaignCarousel
+          banners={[...seasonalBanners, ...banners]}
+          height={heroHeight + STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
+          headerSpace={STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
+        />
+        <View testID="home-mobile-tabs" style={s.overlaidTabs}>
+          <DepartmentTabs
+            inverse
+            compact
+            tabs={departments}
+            active={active}
+            onChange={(id) => {
+              if (id === "__offers") router.push("/offers");
+              else if (id === "__trending") browse("popular", "Trending");
+              else if (id === "__fandom") {
+                const fandom = cats.find((cat) => cat.slug === "fandom");
+                if (fandom) browse("popular", "Fandom", fandom.slug);
+                else
+                  router.push({
+                    pathname: "/products",
+                    params: { title: "Fandom", edit: "fandom" },
+                  });
+              } else setActive(id);
+            }}
+          />
+        </View>
+      </View>
+      <OfferTicket
+        title={offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
+        code={offer?.code}
+        onPress={() => router.push("/offers")}
+      />
+      {!active ? (
+        <HomeFashionEdits />
+      ) : (
+        displayTiles.length > 0 && (
+          <View style={s.mobileSection}>
+            <Text style={[s.mobileTitle, { color: c.foreground }]}>
+              Shop {roots.find((cat) => cat.id === active)?.name}
+            </Text>
+            <View style={s.categoryGrid}>
+              {displayTiles.slice(0, 15).map((cat) => (
+                <TouchableOpacity
+                  key={cat.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Shop ${cat.name}`}
+                  onPress={() => browse("popular", cat.name, cat.slug)}
+                  style={s.categoryTile}
+                >
+                  <CategoryThumbnail
+                    category={cat}
+                    size={tileSize}
+                    radius={tileSize / 2}
+                  />
+                  <Text
+                    numberOfLines={2}
+                    style={[s.categoryLabel, { color: c.foreground }]}
+                  >
+                    {cat.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )
+      )}
+      <View style={[s.benefits, { backgroundColor: c.secondary }]}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: "/help",
+              params: { section: "shipping" },
+            })
+          }
+          style={s.benefit}
+        >
+          <Icon name="car-outline" size={19} color={c.foreground} />
+          <Text style={[s.benefitText, { color: c.foreground }]}>
+            Free shipping from {formatPrice(store.freeShippingThreshold)}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({ pathname: "/help", params: { section: "returns" } })
+          }
+          style={s.benefit}
+        >
+          <Icon
+            name="return-down-back-outline"
+            size={19}
+            color={c.foreground}
+          />
+          <Text style={[s.benefitText, { color: c.foreground }]}>
+            {store.returnsHeadline}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {sections
+        .filter((section) => section.products.length > 0)
+        .map((section) => (
+          <View
+            key={section.sort}
+            style={[s.collection, { backgroundColor: section.color }]}
+          >
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <Image
+                source={section.background}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                accessibilityIgnoresInvertColors
+              />
+              <LinearGradient
+                colors={[
+                  "rgba(29,5,14,0.92)",
+                  "rgba(29,5,14,0)",
+                  "rgba(29,5,14,0.2)",
+                ]}
+                locations={[0, 0.34, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Shop all ${section.title.toLowerCase()}`}
+              onPress={() => browse(section.sort, section.title, active)}
+              style={s.collectionHead}
+            >
+              <Text style={[s.mobileTitle, { color: "#FFFFFF" }]}>
+                {section.title}
+              </Text>
+              <Text style={s.collectionLink}>Shop all ›</Text>
+            </TouchableOpacity>
+            <View style={s.collectionGrid}>
+              {[0, 2].map((start) => (
+                <View key={start} style={s.collectionRow}>
+                  {section.products.slice(start, start + 2).map((product) => (
+                    <TouchableOpacity
+                      key={product.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={product.name}
+                      onPress={() => router.push(`/product/${product.id}`)}
+                      style={[s.collectionItem, { backgroundColor: c.card }]}
+                    >
+                      <Image
+                        source={getProductThumb(product) || undefined}
+                        style={[
+                          s.collectionImage,
+                          { backgroundColor: c.secondary },
+                        ]}
+                        contentFit="cover"
+                      />
+                      <View
+                        style={[
+                          s.collectionDetails,
+                          { backgroundColor: c.card },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={{ color: c.foreground, fontSize: 11 }}
+                        >
+                          {product.name}
+                        </Text>
+                        <Text
+                          style={[s.collectionPrice, { color: c.foreground }]}
+                        >
+                          {formatPrice(Number(product.price))}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+
+      {banners.length > 1 && (
+        <CampaignCarousel
+          banners={[seasonalBanners[1], ...banners.slice(1)]}
+          height={Math.max(170, width * 0.42)}
+        />
+      )}
+      {featured.length > 0 && (
+        <View style={s.mobileSection}>
+          <Text style={[s.mobileTitle, { color: c.foreground }]}>
+            Featured picks
+          </Text>
+          <ProductGrid products={featured.slice(0, 2).map(mapApiProduct)} />
+        </View>
+      )}
+
+      <View
+        style={[
+          s.catalogueHeader,
+          { backgroundColor: c.card, borderColor: c.border },
+        ]}
+      >
+        <Text
+          style={[
+            s.mobileTitle,
+            { color: c.foreground, paddingHorizontal: 12 },
+          ]}
+        >
+          Recommended for you
+        </Text>
+        <ProductFiltersBar value={filters} onChange={setFilters} />
+      </View>
+    </>
+  );
+  const mobileFooter = (
+    <View style={s.mobileSection}>
+      {loading || error ? (
+        <LoadState
+          loading={loading}
+          error={error ? "load" : null}
+          retry={error ? load : undefined}
+        />
+      ) : !products.length ? (
+        <LoadState empty="No products match these filters" />
+      ) : null}
+      {more && !loading && !error && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={loadMore}
+          disabled={fetchingMore}
+          style={s.mobileLoadMore}
+        >
+          <Text style={{ fontSize: 13, color: c.foreground }}>
+            {fetchingMore
+              ? "Loading…"
+              : pageError
+                ? "Retry loading more"
+                : "Load more products"}
+          </Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
 
   return (
     <View
       style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top }}
     >
-      <HomeRefreshScroll onRefresh={load}>
-        <View testID="home-mobile-header" style={s.mobileHeader}>
-          <StoreHeader
-            inverse
-            query={query}
-            onChangeQuery={setQuery}
-            onSearch={(q) =>
-              router.push({ pathname: "/products", params: { q } })
-            }
-          />
-        </View>
-        <View style={{ marginTop: -STORE_HEADER_HEIGHT }}>
-          <CampaignCarousel
-            banners={[...seasonalBanners, ...banners]}
-            height={heroHeight + STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
-            headerSpace={STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
-          />
-          <View testID="home-mobile-tabs" style={s.overlaidTabs}>
-            <DepartmentTabs
-              inverse
-              compact
-              tabs={departments}
-              active={active}
-              onChange={(id) => {
-                if (id === "__offers") router.push("/offers");
-                else if (id === "__trending") browse("popular", "Trending");
-                else if (id === "__fandom") {
-                  const fandom = cats.find((cat) => cat.slug === "fandom");
-                  if (fandom) browse("popular", "Fandom", fandom.slug);
-                  else
-                    router.push({
-                      pathname: "/products",
-                      params: { title: "Fandom", edit: "fandom" },
-                    });
-                } else setActive(id);
-              }}
-            />
-          </View>
-        </View>
-        <OfferTicket
-          title={offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
-          code={offer?.code}
-          onPress={() => router.push("/offers")}
-        />
-        {!active ? (
-          <HomeFashionEdits />
-        ) : (
-          displayTiles.length > 0 && (
-            <View style={s.mobileSection}>
-              <Text style={[s.mobileTitle, { color: c.foreground }]}>
-                Shop {roots.find((cat) => cat.id === active)?.name}
-              </Text>
-              <View style={s.categoryGrid}>
-                {displayTiles.slice(0, 15).map((cat) => (
-                  <TouchableOpacity
-                    key={cat.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Shop ${cat.name}`}
-                    onPress={() => browse("popular", cat.name, cat.slug)}
-                    style={s.categoryTile}
-                  >
-                    <CategoryThumbnail
-                      category={cat}
-                      size={tileSize}
-                      radius={tileSize / 2}
-                    />
-                    <Text
-                      numberOfLines={2}
-                      style={[s.categoryLabel, { color: c.foreground }]}
-                    >
-                      {cat.name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )
-        )}
-        <View style={[s.benefits, { backgroundColor: c.secondary }]}>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({
-                pathname: "/help",
-                params: { section: "shipping" },
-              })
-            }
-            style={s.benefit}
-          >
-            <Icon name="car-outline" size={19} color={c.foreground} />
-            <Text style={[s.benefitText, { color: c.foreground }]}>
-              Free shipping from {formatPrice(store.freeShippingThreshold)}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({ pathname: "/help", params: { section: "returns" } })
-            }
-            style={s.benefit}
-          >
-            <Icon
-              name="return-down-back-outline"
-              size={19}
-              color={c.foreground}
-            />
-            <Text style={[s.benefitText, { color: c.foreground }]}>
-              {store.returnsHeadline}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {sections
-          .filter((section) => section.products.length > 0)
-          .map((section) => (
-            <View
-              key={section.sort}
-              style={[s.collection, { backgroundColor: section.color }]}
-            >
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={`Shop all ${section.title.toLowerCase()}`}
-                onPress={() => browse(section.sort, section.title, active)}
-                style={s.collectionHead}
-              >
-                <Text style={[s.mobileTitle, { color: "#FFFFFF" }]}>
-                  {section.title}
-                </Text>
-                <Text style={s.collectionLink}>Shop all ›</Text>
-              </TouchableOpacity>
-              <View style={s.collectionGrid}>
-                {[0, 2].map((start) => (
-                  <View key={start} style={s.collectionRow}>
-                    {section.products.slice(start, start + 2).map((product) => (
-                      <TouchableOpacity
-                        key={product.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={product.name}
-                        onPress={() => router.push(`/product/${product.id}`)}
-                        style={[s.collectionItem, { backgroundColor: c.card }]}
-                      >
-                        <Image
-                          source={getProductThumb(product) || undefined}
-                          style={[
-                            s.collectionImage,
-                            { backgroundColor: c.secondary },
-                          ]}
-                          contentFit="cover"
-                        />
-                        <View
-                          style={[
-                            s.collectionDetails,
-                            { backgroundColor: c.card },
-                          ]}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={{ color: c.foreground, fontSize: 11 }}
-                          >
-                            {product.name}
-                          </Text>
-                          <Text
-                            style={[s.collectionPrice, { color: c.foreground }]}
-                          >
-                            {formatPrice(Number(product.price))}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                ))}
-              </View>
-            </View>
-          ))}
-
-        {banners.length > 1 && (
-          <CampaignCarousel
-            banners={[seasonalBanners[1], ...banners.slice(1)]}
-            height={Math.max(170, width * 0.42)}
+      <HomeRefreshScroll
+        onRefresh={load}
+        renderFeed={(scrollProps) => (
+          <ProductFeed
+            scrollProps={scrollProps}
+            stickyHeader
+            contentContainerStyle={s.feedContent}
+            rowStyle={s.feedRow}
+            products={loading || error ? [] : gridProducts}
+            header={mobileHeader}
+            intro={mobileIntro}
+            footer={mobileFooter}
           />
         )}
-        {featured.length > 0 && (
-          <View style={s.mobileSection}>
-            <Text style={[s.mobileTitle, { color: c.foreground }]}>
-              Featured picks
-            </Text>
-            <ProductGrid products={featured.slice(0, 2).map(mapApiProduct)} />
-          </View>
-        )}
-
-        <View
-          style={[
-            s.catalogueHeader,
-            { backgroundColor: c.card, borderColor: c.border },
-          ]}
-        >
-          <Text
-            style={[
-              s.mobileTitle,
-              { color: c.foreground, paddingHorizontal: 12 },
-            ]}
-          >
-            Recommended for you
-          </Text>
-          <ProductFiltersBar value={filters} onChange={setFilters} />
-        </View>
-        <View style={s.mobileSection}>
-          {loading || error ? (
-            <LoadState
-              loading={loading}
-              error={error ? "load" : null}
-              retry={error ? load : undefined}
-            />
-          ) : products.length ? (
-            <ProductGrid products={products.map(mapApiProduct)} />
-          ) : (
-            <LoadState empty="No products match these filters" />
-          )}
-          {more && !loading && !error && (
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={loadMore}
-              disabled={fetchingMore}
-              style={s.mobileLoadMore}
-            >
-              <Text style={{ fontSize: 13, color: c.foreground }}>
-                {fetchingMore ? "Loading…" : "Load more products"}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </HomeRefreshScroll>
+      />
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  feedContent: { paddingBottom: 24 },
+  feedRow: { paddingHorizontal: 12, paddingBottom: 8 },
   desktopContainer: {
     width: "100%",
     maxWidth: 1368,
@@ -1031,6 +1110,7 @@ const s = StyleSheet.create({
     marginBottom: 12,
     padding: 12,
     borderRadius: 8,
+    overflow: "hidden",
     gap: 10,
   },
   collectionHead: {

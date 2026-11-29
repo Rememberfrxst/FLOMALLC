@@ -56,7 +56,7 @@ router.get("/", async (req, res) => {
         (cat) => cat.id === category || cat.slug === category,
       );
       if (!root) {
-        res.json({ data: [], page: pageNum, limit: limitNum });
+        res.json({ data: [], page: pageNum, limit: limitNum, hasMore: false });
         return;
       }
       const ids = new Set([root.id]);
@@ -95,7 +95,7 @@ router.get("/", async (req, res) => {
         orderBy = desc(products.createdAt);
     }
 
-    const rows = await db
+    const pageRows = await db
       .select({
         id: products.id,
         name: products.name,
@@ -114,9 +114,10 @@ router.get("/", async (req, res) => {
       })
       .from(products)
       .where(and(...conditions))
-      .orderBy(orderBy)
-      .limit(limitNum)
+      .orderBy(orderBy, asc(products.id))
+      .limit(limitNum + 1)
       .offset(offset);
+    const rows = pageRows.slice(0, limitNum);
 
     // Attach primary image for each product
     const productIds = rows.map((p) => p.id);
@@ -140,7 +141,12 @@ router.get("/", async (req, res) => {
       imageUrl: resolveProductImageUrl(req, imageMap.get(p.id)),
     }));
 
-    res.json({ data: result, page: pageNum, limit: limitNum });
+    res.json({
+      data: result,
+      page: pageNum,
+      limit: limitNum,
+      hasMore: pageRows.length > limitNum,
+    });
   } catch (error) {
     console.error("Get products error:", error);
     res.status(500).json({ error: "Internal server error" });

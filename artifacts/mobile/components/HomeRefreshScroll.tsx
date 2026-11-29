@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, ScrollView, View } from "react-native";
+import { Animated, Platform, View, type ScrollViewProps } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
@@ -17,9 +17,12 @@ const maxStretch = 142;
 const threshold = 88;
 
 export function HomeRefreshScroll({
-  children,
+  renderFeed,
   onRefresh,
-}: React.PropsWithChildren<{ onRefresh: () => Promise<void> }>) {
+}: {
+  renderFeed: (props: ScrollViewProps) => React.ReactElement;
+  onRefresh: () => Promise<void>;
+}) {
   const reduced = useReducedMotion();
   const container = useRef<View>(null);
   const offset = useRef(0);
@@ -160,22 +163,15 @@ export function HomeRefreshScroll({
     };
   }, [begin, move, end]);
 
-  const scroll = (
-    <ScrollView
-      testID="home-screen"
-      stickyHeaderIndices={[0]}
-      bounces={false}
-      overScrollMode="never"
-      onScroll={(e) => {
-        offset.current = e.nativeEvent.contentOffset.y;
-      }}
-      scrollEventThrottle={16}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingBottom: 24 }}
-    >
-      {children}
-    </ScrollView>
-  );
+  const scroll = renderFeed({
+    testID: "home-screen",
+    bounces: false,
+    overScrollMode: "never",
+    onScroll: (e) => {
+      offset.current = e.nativeEvent.contentOffset.y;
+    },
+    scrollEventThrottle: 16,
+  });
   return (
     <View ref={container} style={{ flex: 1, overflow: "hidden" }}>
       <Animated.View

@@ -1,7 +1,9 @@
 import { ProductGridSkeleton } from "@/components/SkeletonLoader";
-import React, { useCallback, useEffect, useState } from "react";
+import { ProductFeed } from "./ProductFeed";
+import { useProductPages } from "@/hooks/useProductPages";
+import React, { useEffect, useState } from "react";
 import { View, ScrollView, TouchableOpacity, StyleSheet, useWindowDimensions } from "react-native";
-import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./Text";
 import { StoreHeader } from "./StoreHeader";
@@ -11,8 +13,7 @@ import { useColors } from "@/hooks/useColors";
 import { useDesktopWeb } from "@/hooks/useDesktopWeb";
 import { DesktopStoreFooter } from "./DesktopStoreFooter";
 import { Icon } from "./StoreIcon";
-import { api, ApiCategory, mapApiProduct } from "@/services/api";
-import type { Product } from "@/constants/data";
+import { api, ApiCategory } from "@/services/api";
 export default function ProductListing({
   categoryOverride,
   title: fixedTitle,
@@ -41,12 +42,6 @@ export default function ProductListing({
     [filters, setFilters] = useState<ProductFilters>({
       sort: params.sort || defaultSort,
     }),
-    [page, setPage] = useState(1),
-    [items, setItems] = useState<Product[]>([]),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(false),
-    [more, setMore] = useState(false),
-    [retry, setRetry] = useState(0),
     [categoryTitle, setCategoryTitle] = useState(""),
     [categories, setCategories] = useState<ApiCategory[]>([]),
     [openFilter, setOpenFilter] = useState<string | null>("category"),
@@ -71,76 +66,14 @@ export default function ProductListing({
       })
       .catch(() => {});
   }, [category]);
-  useEffect(
-    () => setPage(1),
-    [
-      query,
-      params.edit,
+  const { items, loading, fetchingMore, error, more, retry, loadMore } =
+    useProductPages("listing", query.trim() || (params.edit === "fandom" ? "oversized" : ""), {
       category,
-      filters.sort,
-      filters.minPrice,
-      filters.maxPrice,
-      filters.inStock,
-    ],
-  );
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      setLoading(true);
-      setError(false);
-      const controller = new AbortController();
-      const timer = setTimeout(
-        () =>
-          api.products
-            .list({
-              q: query.trim() || (params.edit === "fandom" ? "oversized" : ""),
-              category,
-              sort: filters.sort,
-              page,
-              limit: 20,
-              ...(filters.minPrice !== undefined
-                ? { minPrice: filters.minPrice }
-                : {}),
-              ...(filters.maxPrice !== undefined
-                ? { maxPrice: filters.maxPrice }
-                : {}),
-              ...(filters.inStock ? { inStock: true } : {}),
-            }, controller.signal)
-            .then((result) => {
-              if (active) {
-                setItems((prev) =>
-                  page === 1
-                    ? result.data.map(mapApiProduct)
-                    : [...prev, ...result.data.map(mapApiProduct)],
-                );
-                setMore(result.data.length === 20);
-              }
-            })
-            .catch(() => {
-              if (active) setError(true);
-            })
-            .finally(() => {
-              if (active) setLoading(false);
-            }),
-        query.trim() && page === 1 ? 180 : 0,
-      );
-      return () => {
-        active = false;
-        clearTimeout(timer);
-        controller.abort();
-      };
-    }, [
-      query,
-      params.edit,
-      category,
-      filters.sort,
-      filters.minPrice,
-      filters.maxPrice,
-      filters.inStock,
-      page,
-      retry,
-    ]),
-  );
+      sort: filters.sort,
+      ...(filters.minPrice !== undefined ? { minPrice: filters.minPrice } : {}),
+      ...(filters.maxPrice !== undefined ? { maxPrice: filters.maxPrice } : {}),
+      ...(filters.inStock ? { inStock: true } : {}),
+    });
   const title = query
     ? `Results for “${query}”`
     : fixedTitle || params.title || categoryTitle || "All products";
@@ -316,18 +249,18 @@ export default function ProductListing({
                   </View>
                 </View>
                 <Text style={[sDesktop.activeSort, { color: c.mutedForeground }]}>Sorted by: {sortLabel}</Text>
-                {loading && page === 1 ? (
+                {loading ? (
                   <LoadState loading />
                 ) : error ? (
-                  <LoadState error="load" retry={() => setRetry((n) => n + 1)} />
+                  <LoadState error="load" retry={retry} />
                 ) : items.length ? (
                   <ProductGrid products={items} columns={desktopColumns} desktop />
                 ) : (
                   <LoadState empty="No products match your search" />
                 )}
                 {more && !error && (
-                  <TouchableOpacity onPress={() => setPage((p) => p + 1)} disabled={loading} style={[sDesktop.loadMore, { borderColor: c.navy }]}>
-                    <Text style={[sDesktop.loadMoreText, { color: c.navy }]}>{loading ? "LOADING…" : "LOAD MORE STYLES"}</Text>
+                  <TouchableOpacity onPress={loadMore} disabled={fetchingMore} style={[sDesktop.loadMore, { borderColor: c.navy }]}>
+                    <Text style={[sDesktop.loadMoreText, { color: c.navy }]}>{fetchingMore ? "LOADING…" : "LOAD MORE STYLES"}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -362,35 +295,37 @@ export default function ProductListing({
         {title}
       </Text>
       <ProductFiltersBar value={filters} onChange={setFilters} />
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: 6, paddingBottom: 25 }}
-      >
-        {loading && page === 1 ? (
-          <ProductGridSkeleton />
-        ) : error ? (
-          <LoadState error="load" retry={() => setRetry((n) => n + 1)} />
-        ) : items.length ? (
-          <ProductGrid products={items} />
-        ) : (
-          <LoadState empty="No products match your search" />
+      <ProductFeed
+        key={JSON.stringify([query.trim(), category, filters])}
+        products={items}
+        contentContainerStyle={sMobile.feed}
+        rowStyle={sMobile.row}
+        footer={(
+          <>
+            {loading ? <ProductGridSkeleton /> : error ? (
+              <LoadState error="load" retry={retry} />
+            ) : !items.length ? (
+              <LoadState empty="No products match your search" />
+            ) : null}
+            {more && (
+              <TouchableOpacity onPress={loadMore} disabled={fetchingMore} style={sMobile.more}>
+                <Text style={{ color: c.foreground, fontSize: 13 }}>
+                  {fetchingMore ? "Loading…" : "Load more products"}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </>
         )}
-        {loading && page > 1 && <ProductGridSkeleton />}
-        {more && !loading && !error && (
-          <TouchableOpacity
-            onPress={() => setPage((p) => p + 1)}
-            disabled={loading}
-            style={{ padding: 20, alignItems: "center" }}
-          >
-            <Text style={{ color: c.foreground, fontSize: 13 }}>
-              {loading ? "Loading…" : "Load more products"}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </ScrollView>
+      />
     </View>
   );
 }
+
+const sMobile = StyleSheet.create({
+  feed: { padding: 6, paddingBottom: 25 },
+  row: { paddingBottom: 8 },
+  more: { padding: 20, alignItems: "center" },
+});
 
 const sDesktop = StyleSheet.create({
   page: { width: "100%", maxWidth: 1320, alignSelf: "center", paddingHorizontal: 28, paddingTop: 20, paddingBottom: 36 },

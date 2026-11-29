@@ -13,10 +13,11 @@ import { Text } from "@/components/Text";
 import { Icon } from "@/components/StoreIcon";
 import { StoreHeader, DepartmentTabs } from "@/components/StoreHeader";
 import CategoryThumbnail from "@/components/CategoryThumbnail";
-import { ProductGrid, LoadState } from "@/components/ShopUI";
+import { ProductFeed } from "@/components/ProductFeed";
+import { useProductPages } from "@/hooks/useProductPages";
+import { LoadState } from "@/components/ShopUI";
 import { useColors } from "@/hooks/useColors";
-import { api, ApiCategory, mapApiProduct } from "@/services/api";
-import type { Product } from "@/constants/data";
+import { api, ApiCategory } from "@/services/api";
 export default function Categories() {
   const c = useColors(),
     insets = useSafeAreaInsets(),
@@ -25,13 +26,7 @@ export default function Categories() {
   const [cats, setCats] = useState<ApiCategory[]>([]),
     [department, setDepartment] = useState(""),
     [section, setSection] = useState("new"),
-    [query, setQuery] = useState(params.q || ""),
-    [items, setItems] = useState<Product[]>([]),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(false),
-    [page, setPage] = useState(1),
-    [more, setMore] = useState(false),
-    [retry, setRetry] = useState(0);
+    [query, setQuery] = useState(params.q || "");
   const roots = cats.filter(
       (cat) =>
         !cat.parentId || !cats.some((parent) => parent.id === cat.parentId),
@@ -57,9 +52,7 @@ export default function Categories() {
         .then((result) => {
           if (active) setCats(result);
         })
-        .catch(() => {
-          if (active) setError(true);
-        });
+        .catch(() => {});
       return () => {
         active = false;
       };
@@ -68,49 +61,11 @@ export default function Categories() {
   useEffect(() => {
     if (typeof params.q === "string") setQuery(params.q);
   }, [params.q]);
-  useEffect(() => setPage(1), [query, department, section]);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError(false);
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () =>
-        api.products
-          .list(
-            {
-              q: query.trim(),
-              category,
-              sort: section === "new" ? "newest" : "popular",
-              page,
-              limit: 20,
-            },
-            controller.signal,
-          )
-          .then((result) => {
-            if (active) {
-              setItems((previous) =>
-                page === 1
-                  ? result.data.map(mapApiProduct)
-                  : [...previous, ...result.data.map(mapApiProduct)],
-              );
-              setMore(result.data.length === 20);
-            }
-          })
-          .catch(() => {
-            if (active) setError(true);
-          })
-          .finally(() => {
-            if (active) setLoading(false);
-          }),
-      query.trim() && page === 1 ? 180 : 0,
-    );
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query, category, section, page, retry]);
+  const { items, loading, fetchingMore, error, more, retry, loadMore } =
+    useProductPages("category-tab", query.trim(), {
+      category,
+      sort: section === "new" ? "newest" : "popular",
+    });
   const browse = (slug: string, title: string) =>
     router.push({ pathname: "/products", params: { category: slug, title } });
   return (
@@ -177,100 +132,111 @@ export default function Categories() {
             </TouchableOpacity>
           ))}
         </ScrollView>
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 20 }}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={[s.heading, { color: c.foreground }]}>
-            {query
-              ? `Results for “${query}”`
-              : selected?.name ||
-                `${section === "new" ? "New In" : "Best Sellers"}${selectedDepartment ? " " + selectedDepartment.name : ""}`}
-          </Text>
-          {!query && (
-            <View style={s.tiles}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="View all products in this category"
-                onPress={() =>
-                  browse(
-                    selected?.slug || selectedDepartment?.slug || "",
-                    selected?.name ||
-                      selectedDepartment?.name ||
-                      "All products",
-                  )
-                }
-                style={s.tile}
-              >
-                <View
-                  style={{
-                    height: thumbSize,
-                    width: thumbSize,
-                    borderRadius: thumbSize * 0.3,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: c.secondary,
-                  }}
-                >
-                  <Icon name="grid-outline" size={28} />
-                </View>
-                <Text style={[s.tileLabel, { color: c.mutedForeground }]}>
-                  View all
-                </Text>
-              </TouchableOpacity>
-              {visibleTiles.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  onPress={() => browse(cat.slug, cat.name)}
-                  style={s.tile}
-                >
-                  <CategoryThumbnail category={cat} size={thumbSize} />
-                  <Text
-                    numberOfLines={2}
-                    style={[s.tileLabel, { color: c.mutedForeground }]}
+        <ProductFeed
+          key={JSON.stringify([query.trim(), category, section])}
+          products={items}
+          compact
+          style={s.feed}
+          contentContainerStyle={s.feedContent}
+          rowStyle={s.feedRow}
+          header={
+            <>
+              <Text style={[s.heading, { color: c.foreground }]}>
+                {query
+                  ? `Results for “${query}”`
+                  : selected?.name ||
+                    `${section === "new" ? "New In" : "Best Sellers"}${selectedDepartment ? " " + selectedDepartment.name : ""}`}
+              </Text>
+              {!query && (
+                <View style={s.tiles}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="View all products in this category"
+                    onPress={() =>
+                      browse(
+                        selected?.slug || selectedDepartment?.slug || "",
+                        selected?.name ||
+                          selectedDepartment?.name ||
+                          "All products",
+                      )
+                    }
+                    style={s.tile}
                   >
-                    {cat.name}
+                    <View
+                      style={{
+                        height: thumbSize,
+                        width: thumbSize,
+                        borderRadius: thumbSize * 0.3,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: c.secondary,
+                      }}
+                    >
+                      <Icon name="grid-outline" size={28} />
+                    </View>
+                    <Text style={[s.tileLabel, { color: c.mutedForeground }]}>
+                      View all
+                    </Text>
+                  </TouchableOpacity>
+                  {visibleTiles.map((cat) => (
+                    <TouchableOpacity
+                      key={cat.id}
+                      onPress={() => browse(cat.slug, cat.name)}
+                      style={s.tile}
+                    >
+                      <CategoryThumbnail category={cat} size={thumbSize} />
+                      <Text
+                        numberOfLines={2}
+                        style={[s.tileLabel, { color: c.mutedForeground }]}
+                      >
+                        {cat.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              <Text
+                style={[
+                  s.heading,
+                  { color: c.foreground, marginTop: 8, marginBottom: 12 },
+                ]}
+              >
+                {query ? "Products" : "Recommended"}
+              </Text>
+            </>
+          }
+          footer={
+            <>
+              {loading ? (
+                <ProductGridSkeleton />
+              ) : error ? (
+                <LoadState error="load" retry={retry} />
+              ) : !items.length ? (
+                <LoadState empty="No products found" />
+              ) : null}
+              {more && (
+                <TouchableOpacity
+                  disabled={fetchingMore}
+                  onPress={loadMore}
+                  style={s.more}
+                >
+                  <Text style={{ fontSize: 12, color: c.foreground }}>
+                    {fetchingMore ? "Loading…" : "View more"}
                   </Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-          )}
-          <Text
-            style={[
-              s.heading,
-              { color: c.foreground, marginTop: 8, marginBottom: 12 },
-            ]}
-          >
-            {query ? "Products" : "Recommended"}
-          </Text>
-          {loading && page === 1 ? (
-            <ProductGridSkeleton />
-          ) : error ? (
-            <LoadState error="load" retry={() => setRetry((n) => n + 1)} />
-          ) : items.length ? (
-            <ProductGrid products={items} compact />
-          ) : (
-            <LoadState empty="No products found" />
-          )}
-          {loading && page > 1 && <ProductGridSkeleton />}
-          {more && !loading && !error && (
-            <TouchableOpacity
-              disabled={loading}
-              onPress={() => setPage((p) => p + 1)}
-              style={{ padding: 16, alignItems: "center" }}
-            >
-              <Text style={{ fontSize: 12, color: c.foreground }}>
-                {loading ? "Loading…" : "View more"}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </ScrollView>
+              )}
+            </>
+          }
+        />
       </View>
     </View>
   );
 }
 const s = StyleSheet.create({
+  feed: { flex: 1 },
+  feedContent: { paddingHorizontal: 10, paddingBottom: 20 },
+  feedRow: { paddingBottom: 8 },
+  more: { padding: 16, alignItems: "center" },
   nav: {
     paddingHorizontal: 12,
     paddingVertical: 17,
