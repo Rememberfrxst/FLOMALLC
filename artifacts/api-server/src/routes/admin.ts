@@ -27,7 +27,7 @@ import {
   OWNER_EMAIL,
 } from "../middlewares/auth";
 import { DEFAULT_STOREFRONT } from "../lib/storefront";
-import { isLocalProductImageUrl } from "../lib/image-url";
+import { catalogueImageFields, isLocalProductImageUrl } from "../lib/image-url";
 
 const router = Router();
 router.use(requireAuth, requireRole("admin"));
@@ -190,7 +190,9 @@ function productData(b: any, create: boolean) {
     check(
       Array.isArray(b.images) &&
         b.images.length <= 12 &&
-        b.images.every((image: unknown) => url(image) || isLocalProductImageUrl(image)),
+        b.images.every(
+          (image: unknown) => url(image) || isLocalProductImageUrl(image),
+        ),
       "Provide up to 12 valid image URLs",
     );
   if (b.tags !== undefined) {
@@ -215,13 +217,14 @@ function productData(b: any, create: boolean) {
 router.get(
   "/dashboard",
   wrap(async (_req, res) => {
-    const [u, o, r, low, recent, best] = await Promise.all([
+    const [u, o, low, recent, best] = await Promise.all([
       db.select({ count: sql`count(*)` }).from(users),
-      db.select({ count: sql`count(*)` }).from(orders),
       db
-        .select({ total: sql`coalesce(sum(total),0)` })
-        .from(orders)
-        .where(eq(orders.paymentStatus, "paid")),
+        .select({
+          count: sql`count(*)`,
+          total: sql`coalesce(sum(${orders.total}) filter (where ${orders.paymentStatus} = 'paid'), 0)`,
+        })
+        .from(orders),
       db
         .select({ count: sql`count(*)` })
         .from(products)
@@ -232,7 +235,7 @@ router.get(
     res.json({
       totalUsers: Number(u[0].count),
       totalOrders: Number(o[0].count),
-      totalRevenue: Number(r[0].total),
+      totalRevenue: Number(o[0].total),
       lowStockCount: Number(low[0].count),
       recentOrders: recent,
       bestSellers: best,
@@ -241,7 +244,12 @@ router.get(
 );
 router.get(
   "/audit-logs",
-  wrap(async (_req, res) => {
+  wrap(async (req, res) => {
+    const requested = Number(req.query.limit);
+    const limit =
+      Number.isInteger(requested) && requested > 0
+        ? Math.min(100, requested)
+        : 100;
     res.json(
       await db
         .select({
@@ -254,46 +262,68 @@ router.get(
         .from(adminAuditLogs)
         .leftJoin(users, eq(users.id, adminAuditLogs.adminId))
         .orderBy(desc(adminAuditLogs.createdAt))
-        .limit(100),
+        .limit(limit),
     );
   }),
 );
+
+function indexByProduct<Row extends { productId: string }>(rows: Row[]) {
+  const grouped = new Map<string, Row[]>();
+  for (const row of rows) {
+    const matches = grouped.get(row.productId);
+    if (matches) matches.push(row);
+    else grouped.set(row.productId, [row]);
+  }
+  return grouped;
+}
+
+router.get(
+  "/product-options",
+  wrap(async (_req, res) => {
+    res.json(
+      await db
+        .select({ id: products.id, name: products.name })
+        .from(products)
+        .orderBy(products.name),
+    );
+  }),
+);
+
 router.get(
   "/products",
-  wrap(async (_req, res) => {
+  wrap(async (req, res) => {
     const list = await db
       .select()
       .from(products)
       .orderBy(desc(products.createdAt));
-    const images = list.length
-      ? await db
-          .select()
-          .from(productImages)
-          .where(
-            inArray(
-              productImages.productId,
-              list.map((p) => p.id),
-            ),
-          )
-          .orderBy(productImages.sortOrder)
-      : [];
-    const variants = list.length
-      ? await db
-          .select()
-          .from(productVariants)
-          .where(
-            inArray(
-              productVariants.productId,
-              list.map((p) => p.id),
-            ),
-          )
-      : [];
+    if (!list.length) {
+      res.json([]);
+      return;
+    }
+    const ids = list.map((product) => product.id);
+    const [images, variants] = await Promise.all([
+      db
+        .select()
+        .from(productImages)
+        .where(inArray(productImages.productId, ids))
+        .orderBy(productImages.sortOrder),
+      db
+        .select()
+        .from(productVariants)
+        .where(inArray(productVariants.productId, ids)),
+    ]);
+    const imagesByProduct = indexByProduct(images);
+    const variantsByProduct = indexByProduct(variants);
     res.json(
-      list.map((p) => ({
-        ...p,
-        images: images.filter((i) => i.productId === p.id),
-        variants: variants.filter((v) => v.productId === p.id),
-      })),
+      list.map((p) => {
+        const productMedia = imagesByProduct.get(p.id) ?? [];
+        return {
+          ...p,
+          ...catalogueImageFields(req, productMedia[0]?.url),
+          images: productMedia,
+          variants: variantsByProduct.get(p.id) ?? [],
+        };
+      }),
     );
   }),
 );

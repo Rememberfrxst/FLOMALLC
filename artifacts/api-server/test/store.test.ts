@@ -351,6 +351,42 @@ test("owner-only administration, catalog, campaign schedules and coupon checkout
   assert.ok(
     (await request("/admin/audit-logs", "GET", undefined, token)).length >= 8,
   );
+  assert.equal(
+    (await request("/admin/audit-logs?limit=4", "GET", undefined, token))
+      .length,
+    4,
+  );
+  const orderSummaries = await request(
+    "/admin/orders",
+    "GET",
+    undefined,
+    token,
+  );
+  const dashboard = await request("/admin/dashboard", "GET", undefined, token);
+  assert.equal(dashboard.totalOrders, orderSummaries.length);
+  const paidCents = orderSummaries
+    .filter(
+      (summary: { paymentStatus: string }) => summary.paymentStatus === "paid",
+    )
+    .reduce(
+      (cents: number, summary: { total: string }) =>
+        cents + Math.round(Number(summary.total) * 100),
+      0,
+    );
+  assert.equal(Math.round(dashboard.totalRevenue * 100), paidCents);
+  const productOptions = await request(
+    "/admin/product-options",
+    "GET",
+    undefined,
+    token,
+  );
+  assert.deepEqual(
+    productOptions.find((option: { id: string }) => option.id === p.id),
+    {
+      id: p.id,
+      name: p.name,
+    },
+  );
   // Reference-style department navigation includes child-category products.
   const child = await request(
     "/admin/categories",

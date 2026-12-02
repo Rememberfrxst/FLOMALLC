@@ -295,6 +295,7 @@ export const api = {
     list: async (
       params?: Record<string, string | number | boolean>,
       signal?: AbortSignal,
+      allowFallback = true,
     ): Promise<{ data: ApiProduct[]; total?: number; page: number; limit: number; hasMore?: boolean }> => {
       const qs = params
         ? "?" +
@@ -313,6 +314,7 @@ export const api = {
           hasMore?: boolean;
         }>(`/products${qs}`, { auth: false, signal });
         if (
+          allowFallback &&
           res.data.length === 0 &&
           !params?.q &&
           !params?.minPrice &&
@@ -328,7 +330,7 @@ export const api = {
         }
         return res;
       } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted || !allowFallback) throw error;
         return filterDemoProducts(params) as {
           data: ApiProduct[];
           total: number;
@@ -373,13 +375,14 @@ export const api = {
 
   // Categories
   categories: {
-    list: async () => {
+    list: async (allowFallback = true) => {
       try {
         const list = await apiRequest<ApiCategory[]>("/categories", {
           auth: false,
         });
-        return list.length > 0 ? list : (DEMO_CATEGORIES as ApiCategory[]);
-      } catch {
+        return list.length > 0 || !allowFallback ? list : (DEMO_CATEGORIES as ApiCategory[]);
+      } catch (error) {
+        if (!allowFallback) throw error;
         return DEMO_CATEGORIES as ApiCategory[];
       }
     },
@@ -387,11 +390,12 @@ export const api = {
 
   // Banners
   banners: {
-    list: async () => {
+    list: async (allowFallback = true) => {
       try {
         const list = await apiRequest<ApiBanner[]>("/banners", { auth: false });
-        return list.length > 0 ? list : (DEMO_BANNERS as ApiBanner[]);
-      } catch {
+        return list.length > 0 || !allowFallback ? list : (DEMO_BANNERS as ApiBanner[]);
+      } catch (error) {
+        if (!allowFallback) throw error;
         return DEMO_BANNERS as ApiBanner[];
       }
     },

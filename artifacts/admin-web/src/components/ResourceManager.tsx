@@ -1,6 +1,6 @@
 import { ProductOptions } from "./ProductOptions";
 import { SpecificationFields } from "./SpecificationFields";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   Search,
@@ -28,12 +28,13 @@ type Props = {
   singular: string;
   fields: Field[];
 };
-const money = (n: any) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(Number(n) || 0);
+const pageSize = 30;
+const currency = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+const money = (n: any) => currency.format(Number(n) || 0);
 export function ResourceManager({
   resource,
   title,
@@ -46,6 +47,7 @@ export function ResourceManager({
     [error, setError] = useState(""),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
+    [page, setPage] = useState(1),
     [draft, setDraft] = useState<any>(null),
     [saving, setSaving] = useState(false),
     [notice, setNotice] = useState(""),
@@ -78,7 +80,7 @@ export function ResourceManager({
         .catch((e) => setError(e.message));
     if (resource === "banners")
       adminApi.products
-        .list()
+        .options()
         .then(setDestinationProducts)
         .catch((e) => setError(e.message));
   }, [resource]);
@@ -223,7 +225,13 @@ export function ResourceManager({
           ? (await adminApi.uploads.uploadLocalProductImage(file)).url
           : await (async () => {
               const { uploads } = await adminApi.uploads.presign(
-                [{ fileName: file.name, contentType: file.type, size: file.size }],
+                [
+                  {
+                    fileName: file.name,
+                    contentType: file.type,
+                    size: file.size,
+                  },
+                ],
                 resource,
               );
               await adminApi.uploads.putToS3(uploads[0].presignedUrl, file);
@@ -244,13 +252,25 @@ export function ResourceManager({
       setUploading(false);
     }
   };
-  const visible = rows.filter(
-    (r) =>
-      (filter === "all" || (filter === "active" ? r.isActive : !r.isActive)) &&
-      JSON.stringify([r.name, r.title, r.code, r.brand, r.sku])
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+  const term = query.trim().toLowerCase();
+  const visible = useMemo(
+    () =>
+      rows.filter(
+        (r) =>
+          (filter === "all" ||
+            (filter === "active" ? r.isActive : !r.isActive)) &&
+          (!term ||
+            [r.name, r.title, r.code, r.brand, r.sku].some(
+              (value) =>
+                value != null && String(value).toLowerCase().includes(term),
+            )),
+      ),
+    [rows, filter, term],
   );
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const offset = (currentPage - 1) * pageSize;
+  const pageRows = visible.slice(offset, offset + pageSize);
   const status = (r: any) => {
     if (!r.isActive) return "Archived";
     const start = r.startsAt || r.validFrom,
@@ -291,7 +311,10 @@ export function ResourceManager({
               <button
                 key={f}
                 className={filter === f ? "selected" : ""}
-                onClick={() => setFilter(f)}
+                onClick={() => {
+                  setFilter(f);
+                  setPage(1);
+                }}
               >
                 {f[0].toUpperCase() + f.slice(1)}
                 {f === "all" && <span>{rows.length}</span>}
@@ -304,7 +327,10 @@ export function ResourceManager({
               aria-label={`Search ${title}`}
               placeholder={`Search ${title.toLowerCase()}…`}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
             />
           </label>
         </div>
@@ -351,12 +377,19 @@ export function ResourceManager({
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => (
+                {pageRows.map((r) => (
                   <tr key={r.id}>
                     <td>
                       <div className="product-cell">
                         {r.images?.[0]?.url || r.imageUrl ? (
-                          <img src={r.images?.[0]?.url || r.imageUrl} alt="" />
+                          <img
+                            src={
+                              r.thumbnailUrl || r.imageUrl || r.images?.[0]?.url
+                            }
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                          />
                         ) : (
                           <div className="image-placeholder">
                             <ImageIcon size={19} />
@@ -454,10 +487,34 @@ export function ResourceManager({
             </table>
           </div>
         )}
-        <div className="table-footer">
-          {visible.length} {singular.toLowerCase()}
-          {visible.length === 1 ? "" : "s"} · Changes are reflected in the app
-          when refreshed.
+        <div className="table-footer" aria-live="polite">
+          {!loading && visible.length > 0 && (
+            <span>
+              {offset + 1}–{offset + pageRows.length} of {visible.length}{" "}
+              {title.toLowerCase()}
+            </span>
+          )}
+          {!loading && pageCount > 1 && (
+            <div className="pagination-actions" aria-label={`${title} pages`}>
+              <button
+                className="btn btn-secondary"
+                disabled={currentPage === 1}
+                onClick={() => setPage(currentPage - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {currentPage} of {pageCount}
+              </span>
+              <button
+                className="btn btn-secondary"
+                disabled={currentPage === pageCount}
+                onClick={() => setPage(currentPage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       </div>
       {draft && (

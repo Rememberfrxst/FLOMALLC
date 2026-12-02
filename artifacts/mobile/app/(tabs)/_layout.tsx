@@ -6,16 +6,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useCart } from "@/context/CartContext";
 import { useDesktopWeb } from "@/hooks/useDesktopWeb";
+import { useTheme } from "@/context/ThemeContext";
 export default function TabLayout() {
   const c = useColors(),
     cart = useCart(),
     insets = useSafeAreaInsets(),
     desktop = useDesktopWeb();
+  const { resolvedTheme } = useTheme();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: c.foreground,
+        tabBarActiveTintColor: resolvedTheme === "dark" ? "#FFFFFF" : "#000000",
         tabBarInactiveTintColor: c.mutedForeground,
         tabBarStyle: {
           backgroundColor: c.card,
@@ -42,8 +44,12 @@ export default function TabLayout() {
         options={{
           title: "Shop",
           tabBarAccessibilityLabel: "Shop",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="home-outline" size={25} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? "home" : "home-outline"}
+              size={25}
+              color={color}
+            />
           ),
         }}
       />
@@ -52,8 +58,12 @@ export default function TabLayout() {
         options={{
           title: "Category",
           tabBarAccessibilityLabel: "Category",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="grid-outline" size={25} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? "grid" : "grid-outline"}
+              size={25}
+              color={color}
+            />
           ),
         }}
       />
@@ -62,8 +72,12 @@ export default function TabLayout() {
         options={{
           title: "Fresh Fits",
           tabBarAccessibilityLabel: "Fresh Fits",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="shirt-outline" size={25} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? "shirt" : "shirt-outline"}
+              size={25}
+              color={color}
+            />
           ),
         }}
       />
@@ -78,8 +92,12 @@ export default function TabLayout() {
             color: c.card,
             fontSize: 8,
           },
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="cart-outline" size={27} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? "cart" : "cart-outline"}
+              size={27}
+              color={color}
+            />
           ),
         }}
       />
@@ -88,8 +106,12 @@ export default function TabLayout() {
         options={{
           title: "Me",
           tabBarAccessibilityLabel: "Me",
-          tabBarIcon: ({ color }) => (
-            <Ionicons name="person-outline" size={25} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? "person" : "person-outline"}
+              size={25}
+              color={color}
+            />
           ),
         }}
       />

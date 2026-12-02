@@ -152,89 +152,34 @@ export default function Addresses() {
           onPress={() => router.push("/auth/login")}
           style={[s.button, { backgroundColor: c.primary }]}
         >
-          <Text style={{ color: "#fff" }}>Sign in</Text>
+          <Text style={{ color: c.primaryForeground }}>Sign in</Text>
         </TouchableOpacity>
       </View>
     );
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{ padding: 22, paddingBottom: 50 }}
+      contentContainerStyle={s.content}
+      keyboardShouldPersistTaps="handled"
     >
-      <Text
-        style={{
-          fontSize: 28,
-          color: c.foreground,
-          fontFamily: "GoogleSans_600SemiBold",
-        }}
+      <View
+        style={[s.intro, { backgroundColor: c.card, borderColor: c.border }]}
       >
-        A place for your good finds.
-      </Text>
-      <Text
-        style={{
-          fontSize: 13,
-          color: c.mutedForeground,
-          marginTop: 8,
-          marginBottom: 24,
-        }}
-      >
-        Choose where we should deliver.
-      </Text>
-      {user.addresses.map((a) => (
-        <View
-          key={a.id}
-          style={[
-            s.card,
-            {
-              backgroundColor: c.card,
-              borderColor: a.isDefault ? c.primary : c.border,
-            },
-          ]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Icon name="home-outline" color={c.primary} />
-            <Text
-              style={{
-                color: c.foreground,
-                fontSize: 15,
-                fontFamily: "GoogleSans_600SemiBold",
-              }}
-            >
-              {a.name || user.name}
-            </Text>
-            {a.isDefault && (
-              <Text style={{ fontSize: 10, color: c.primary }}>DEFAULT</Text>
-            )}
-          </View>
-          <Text
-            style={{
-              color: c.mutedForeground,
-              fontSize: 13,
-              lineHeight: 23,
-              marginVertical: 12,
-            }}
-          >
-            {[a.line1, a.line2, `${a.city}, ${a.state} ${a.pincode}`]
-              .filter(Boolean)
-              .join("\n")}
-          </Text>
-          {!a.isDefault && (
-            <TouchableOpacity
-              onPress={async () => {
-                try {
-                  await setDefaultAddress(a.id);
-                } catch {
-                  setError("Could not update default address");
-                }
-              }}
-            >
-              <Text style={{ color: c.primary, fontSize: 12 }}>
-                Use as default
-              </Text>
-            </TouchableOpacity>
-          )}
+        <View style={[s.introIcon, { backgroundColor: c.secondary }]}>
+          <Icon name="location-outline" color={c.primary} size={23} />
         </View>
-      ))}
+        <View style={s.introCopy}>
+          <Text
+            accessibilityRole="header"
+            style={[s.title, { color: c.foreground }]}
+          >
+            Where should we deliver?
+          </Text>
+          <Text style={[s.description, { color: c.mutedForeground }]}>
+            Save an address to use at checkout.
+          </Text>
+        </View>
+      </View>
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={
@@ -289,12 +234,42 @@ export default function Addresses() {
         <View
           style={[s.card, { backgroundColor: c.card, borderColor: c.border }]}
         >
+          <View style={s.formHeader}>
+            <Text
+              accessibilityRole="header"
+              style={[s.sectionTitle, { color: c.foreground }]}
+            >
+              New address
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Cancel adding address"
+              disabled={locating || busy}
+              onPress={() => {
+                setShow(false);
+                setError("");
+                setLocationNotice("");
+                setNeedsSettings(false);
+              }}
+              style={s.defaultButton}
+            >
+              <Text style={{ color: c.primary }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
           {[
-            { key: "line1", label: "Street address" },
-            { key: "line2", label: "Apartment, area (optional)" },
-            { key: "city", label: "City" },
-            { key: "state", label: "State" },
-            { key: "pincode", label: "PIN code" },
+            {
+              key: "line1",
+              label: "Street address",
+              placeholder: "House number and street",
+            },
+            {
+              key: "line2",
+              label: "Apartment, area (optional)",
+              placeholder: "Flat, building or area",
+            },
+            { key: "city", label: "City", placeholder: "City" },
+            { key: "state", label: "State", placeholder: "State" },
+            { key: "pincode", label: "PIN code", placeholder: "6-digit PIN" },
           ].map((f) => (
             <View key={f.key} style={{ marginBottom: 15 }}>
               <Text
@@ -305,6 +280,9 @@ export default function Addresses() {
               <TextInput
                 editable={!locating && !busy}
                 accessibilityLabel={f.label}
+                placeholder={f.placeholder}
+                placeholderTextColor={c.mutedForeground}
+                maxLength={f.key === "pincode" ? 6 : undefined}
                 value={draft[f.key as keyof typeof draft]}
                 onChangeText={(v) =>
                   setDraft((previous) => ({ ...previous, [f.key]: v }))
@@ -312,7 +290,11 @@ export default function Addresses() {
                 keyboardType={f.key === "pincode" ? "number-pad" : "default"}
                 style={[
                   s.input,
-                  { borderColor: c.border, color: c.foreground },
+                  {
+                    borderColor: c.border,
+                    color: c.foreground,
+                    backgroundColor: c.input,
+                  },
                 ]}
               />
             </View>
@@ -322,7 +304,7 @@ export default function Addresses() {
             onPress={save}
             style={[s.button, { backgroundColor: c.primary }]}
           >
-            <Text style={{ color: "#fff" }}>
+            <Text style={{ color: c.primaryForeground }}>
               {busy ? "Saving…" : "Save delivery address"}
             </Text>
           </TouchableOpacity>
@@ -337,14 +319,138 @@ export default function Addresses() {
             { backgroundColor: c.primary, flexDirection: "row", gap: 12 },
           ]}
         >
-          <Icon name="add" color="#fff" size={18} />
-          <Text style={{ color: "#fff" }}>Add an address</Text>
+          <Icon name="add" color={c.primaryForeground} size={18} />
+          <Text style={{ color: c.primaryForeground }}>Add an address</Text>
         </TouchableOpacity>
       )}
+      <Text
+        accessibilityRole="header"
+        style={[s.sectionTitle, s.savedHeading, { color: c.foreground }]}
+      >
+        Saved addresses
+      </Text>
+      {user.addresses.length === 0 ? (
+        <Text style={[s.description, { color: c.mutedForeground }]}>
+          No saved addresses yet.
+        </Text>
+      ) : null}
+      {user.addresses.map((a) => (
+        <View
+          key={a.id}
+          style={[
+            s.card,
+            {
+              backgroundColor: c.card,
+              borderColor: a.isDefault ? c.primary : c.border,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View style={[s.addressIcon, { backgroundColor: c.muted }]}>
+              <Icon name="home-outline" color={c.primary} size={18} />
+            </View>
+            <Text
+              style={{
+                color: c.foreground,
+                fontSize: 15,
+                fontFamily: "GoogleSans_600SemiBold",
+              }}
+            >
+              {a.name || user.name}
+            </Text>
+            {a.isDefault && (
+              <View style={[s.defaultBadge, { backgroundColor: c.secondary }]}>
+                <Text style={[s.defaultText, { color: c.primary }]}>
+                  Default
+                </Text>
+              </View>
+            )}
+          </View>
+          <Text
+            style={{
+              color: c.mutedForeground,
+              fontSize: 13,
+              lineHeight: 23,
+              marginVertical: 12,
+            }}
+          >
+            {[a.line1, a.line2, `${a.city}, ${a.state} ${a.pincode}`]
+              .filter(Boolean)
+              .join("\n")}
+          </Text>
+          {!a.isDefault && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={s.defaultButton}
+              onPress={async () => {
+                try {
+                  await setDefaultAddress(a.id);
+                } catch {
+                  setError("Could not update default address");
+                }
+              }}
+            >
+              <Text style={{ color: c.primary, fontSize: 12 }}>
+                Use as default
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ))}
     </ScrollView>
   );
 }
 const s = StyleSheet.create({
+  content: {
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
+    padding: 16,
+    paddingBottom: 42,
+  },
+  intro: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 13,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 15,
+    marginBottom: 14,
+  },
+  introIcon: {
+    width: 43,
+    height: 43,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  introCopy: { flex: 1, gap: 4 },
+  title: { fontSize: 21, fontFamily: "GoogleSans_700Bold" },
+  description: { fontSize: 13, lineHeight: 19 },
+  sectionTitle: { fontSize: 17, fontFamily: "GoogleSans_700Bold" },
+  savedHeading: { marginTop: 22, marginBottom: 11 },
+  formHeader: {
+    marginBottom: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  addressIcon: {
+    width: 33,
+    height: 33,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  defaultBadge: {
+    marginLeft: "auto",
+    borderRadius: 7,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  defaultText: { fontSize: 11, fontFamily: "GoogleSans_600SemiBold" },
+  defaultButton: { minHeight: 36, justifyContent: "center" },
+
   empty: {
     flex: 1,
     alignItems: "center",
@@ -352,7 +458,7 @@ const s = StyleSheet.create({
     padding: 25,
   },
   card: { padding: 20, borderWidth: 1, borderRadius: 14, marginBottom: 18 },
-  input: { height: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12 },
+  input: { height: 46, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12 },
   locationButton: {
     flexDirection: "row",
     gap: 10,

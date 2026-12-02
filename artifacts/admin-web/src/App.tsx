@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Package,
@@ -17,13 +17,36 @@ import {
 } from "lucide-react";
 import { adminApi, getAccessToken, clearAccessToken } from "./lib/api";
 import { Login } from "./pages/Login";
-import { Dashboard } from "./pages/Dashboard";
-import { Products, Categories, Banners, Promotions } from "./pages/Catalog";
-import { Orders } from "./pages/Orders";
-import { Customers } from "./pages/Customers";
-import { Payments } from "./pages/Payments";
-import { Analytics } from "./pages/Analytics";
-import { Settings } from "./pages/Settings";
+const Dashboard = lazy(() =>
+  import("./pages/Dashboard").then((page) => ({ default: page.Dashboard })),
+);
+const Products = lazy(() =>
+  import("./pages/Catalog").then((page) => ({ default: page.Products })),
+);
+const Categories = lazy(() =>
+  import("./pages/Catalog").then((page) => ({ default: page.Categories })),
+);
+const Banners = lazy(() =>
+  import("./pages/Catalog").then((page) => ({ default: page.Banners })),
+);
+const Promotions = lazy(() =>
+  import("./pages/Catalog").then((page) => ({ default: page.Promotions })),
+);
+const Orders = lazy(() =>
+  import("./pages/Orders").then((page) => ({ default: page.Orders })),
+);
+const Customers = lazy(() =>
+  import("./pages/Customers").then((page) => ({ default: page.Customers })),
+);
+const Payments = lazy(() =>
+  import("./pages/Payments").then((page) => ({ default: page.Payments })),
+);
+const Analytics = lazy(() =>
+  import("./pages/Analytics").then((page) => ({ default: page.Analytics })),
+);
+const Settings = lazy(() =>
+  import("./pages/Settings").then((page) => ({ default: page.Settings })),
+);
 const nav = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard },
   { id: "products", label: "Products", icon: Package },
@@ -159,17 +182,27 @@ export function App() {
           </div>
         </header>
         <main className="main-content">
-          {tab === "dashboard" && <Dashboard navigate={navigate} />}{" "}
-          {tab === "products" && <Products />}
-          {tab === "categories" && <Categories />}
-          {tab === "orders" && <Orders />}
-          {tab === "customers" && <Customers />}
-          {tab === "payments" && <Payments />}
-          {tab === "promotions" && <Promotions />}
-          {tab === "banners" && <Banners />}
-          {tab === "analytics" && <Analytics />}
-          {tab === "settings" && <Settings />}
-          {!nav.some((n) => n.id === tab) && <Dashboard navigate={navigate} />}
+          <Suspense
+            fallback={
+              <div className="empty-state" role="status">
+                Loading workspace…
+              </div>
+            }
+          >
+            {tab === "dashboard" && <Dashboard navigate={navigate} />}
+            {tab === "products" && <Products />}
+            {tab === "categories" && <Categories />}
+            {tab === "orders" && <Orders />}
+            {tab === "customers" && <Customers />}
+            {tab === "payments" && <Payments />}
+            {tab === "promotions" && <Promotions />}
+            {tab === "banners" && <Banners />}
+            {tab === "analytics" && <Analytics />}
+            {tab === "settings" && <Settings />}
+            {!nav.some((n) => n.id === tab) && (
+              <Dashboard navigate={navigate} />
+            )}
+          </Suspense>
           <footer className="workspace-footer">
             <span>FLOMA Store Studio</span>
             <span>A little better, every day.</span>

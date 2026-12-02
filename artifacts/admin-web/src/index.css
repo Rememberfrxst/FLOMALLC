@@ -452,6 +452,20 @@ tbody tr:hover td {
   padding: 13px 22px;
   font-size: 10px;
   color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pagination-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .badge {
   display: inline-flex;

@@ -101,10 +101,11 @@ export const adminApi = {
         totalRevenue: number;
         lowStockCount: number;
       }>("/admin/dashboard"),
-    auditLogs: () => apiRequest<any[]>("/admin/audit-logs"),
+    auditLogs: () => apiRequest<any[]>("/admin/audit-logs?limit=4"),
   },
   products: {
     list: () => apiRequest<any[]>("/admin/products"),
+    options: () => apiRequest<{ id: string; name: string }[]>("/admin/product-options"),
     create: (data: any) =>
       apiRequest("/admin/products", { method: "POST", body: data }),
     update: (id: string, data: any) =>

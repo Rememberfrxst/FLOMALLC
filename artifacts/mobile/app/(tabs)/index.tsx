@@ -16,6 +16,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { Text } from "@/components/Text";
 import { Icon } from "@/components/StoreIcon";
 import { ProductGrid, LoadState, openBanner } from "@/components/ShopUI";
@@ -34,9 +35,7 @@ import CampaignCarousel, {
 } from "@/components/CampaignCarousel";
 import CategoryThumbnail from "@/components/CategoryThumbnail";
 import StorefrontSkeleton from "@/components/StorefrontSkeleton";
-import ProductFiltersBar, {
-  ProductFilters,
-} from "@/components/ProductFilters";
+import ProductFiltersBar, { ProductFilters } from "@/components/ProductFilters";
 import { useColors } from "@/hooks/useColors";
 import { useDesktopWeb } from "@/hooks/useDesktopWeb";
 import { useStorefront } from "@/hooks/useStorefront";
@@ -114,8 +113,13 @@ export default function Home() {
   const desktop = useDesktopWeb();
   const store = useStorefront();
   const offers = useOffers();
+  const queryClient = useQueryClient();
   const requestSequence = useRef(0);
   const pendingPage = useRef<number | null>(null);
+  const homeMetadata = useRef<{
+    categories: ApiCategory[];
+    banners: ApiBanner[];
+  } | null>(null);
   const catalogueTop = useRef(Infinity);
   const scrollOffset = useRef(0);
   const headerPhaseRef = useRef<"hero" | "browse" | "catalogue">("hero");
@@ -136,6 +140,7 @@ export default function Home() {
   const [more, setMore] = useState(false);
   const [fetchingMore, setFetchingMore] = useState(false);
   const [pageError, setPageError] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
   const [query, setQuery] = useState("");
   const [initialLoad, setInitialLoad] = useState(true);
 
@@ -150,48 +155,82 @@ export default function Home() {
     [active, filters.sort, filters.minPrice, filters.maxPrice, filters.inStock],
   );
 
-  const load = useCallback(async () => {
-    const sequence = ++requestSequence.current;
-    pendingPage.current = null;
-    setFetchingMore(false);
-    setPageError(false);
-    setLoading(true);
-    setError(false);
-    try {
-      const catalogueRequest = api.products.list({ ...params, limit: 20 });
-      const unfilteredPopular =
-        params.sort === "popular" &&
-        params.minPrice === undefined &&
-        params.maxPrice === undefined &&
-        !params.inStock;
-      const [p, cat, b, n, top] = await Promise.all([
-        catalogueRequest,
-        api.categories.list(),
-        api.banners.list(),
-        api.products.list({ category: active, sort: "newest", limit: 8 }),
-        unfilteredPopular
-          ? catalogueRequest
-          : api.products.list({ category: active, sort: "popular", limit: 12 }),
-      ]);
-      if (sequence !== requestSequence.current) return;
-      setCatalogue(
-        p.data.map((product) => ({ product, card: mapApiProduct(product) })),
-      );
-      setCats(cat);
-      setBanners(b);
-      setNewest(n.data);
-      setBest(top.data.slice(0, 12));
-      setPage(1);
-      setMore(p.hasMore ?? p.data.length === 20);
-    } catch {
-      if (sequence === requestSequence.current) setError(true);
-    } finally {
-      if (sequence === requestSequence.current) {
-        setLoading(false);
-        setInitialLoad(false);
+  const load = useCallback(
+    async (mode: "browse" | "refresh" = "browse") => {
+      const refreshing = mode === "refresh";
+      const sequence = ++requestSequence.current;
+      pendingPage.current = null;
+      setFetchingMore(false);
+      setPageError(false);
+      setRefreshError(false);
+      setLoading(true);
+      setError(false);
+      try {
+        const catalogueRequest = api.products.list(
+          { ...params, limit: 20 },
+          undefined,
+          !refreshing,
+        );
+        const metadataRequest =
+          refreshing || !homeMetadata.current
+            ? Promise.all([
+                api.categories.list(!refreshing),
+                api.banners.list(!refreshing),
+              ]).then(([categories, banners]) => ({ categories, banners }))
+            : Promise.resolve(homeMetadata.current);
+        const unfilteredPopular =
+          params.sort === "popular" &&
+          params.minPrice === undefined &&
+          params.maxPrice === undefined &&
+          !params.inStock;
+        const [p, metadata, n, top] = await Promise.all([
+          catalogueRequest,
+          metadataRequest,
+          api.products.list(
+            { category: active, sort: "newest", limit: 8 },
+            undefined,
+            !refreshing,
+          ),
+          unfilteredPopular
+            ? catalogueRequest
+            : api.products.list(
+                { category: active, sort: "popular", limit: 12 },
+                undefined,
+                !refreshing,
+              ),
+        ]);
+        if (sequence !== requestSequence.current) return;
+        setCatalogue(
+          p.data.map((product) => ({ product, card: mapApiProduct(product) })),
+        );
+        homeMetadata.current = metadata;
+        setCats(metadata.categories);
+        setBanners(metadata.banners);
+        setNewest(n.data);
+        setBest(top.data.slice(0, 12));
+        setPage(1);
+        setMore(p.hasMore ?? p.data.length === 20);
+        if (refreshing) {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["storefront"] }),
+            queryClient.invalidateQueries({ queryKey: ["offers"] }),
+          ]);
+        }
+      } catch {
+        if (sequence === requestSequence.current) {
+          if (refreshing) setRefreshError(true);
+          else setError(true);
+        }
+      } finally {
+        if (sequence === requestSequence.current) {
+          setLoading(false);
+          setInitialLoad(false);
+        }
       }
-    }
-  }, [params, active]);
+    },
+    [params, active, queryClient],
+  );
+  const refresh = useCallback(() => load("refresh"), [load]);
 
   useEffect(() => {
     void load();
@@ -683,6 +722,20 @@ export default function Home() {
           headerSpace={STORE_HEADER_HEIGHT + COMPACT_TABS_HEIGHT}
         />
       </View>
+      {refreshError && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={refresh}
+          style={s.refreshNotice}
+        >
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: c.mutedForeground }}
+          >
+            Couldn’t refresh. Tap to retry.
+          </Text>
+        </TouchableOpacity>
+      )}
       <OfferTicket
         title={offer ? `GET ${savings} OFF` : "SHOP OFFERS"}
         code={offer?.code}
@@ -813,7 +866,7 @@ export default function Home() {
   );
   const mobileFooter = (
     <View style={s.mobileSection}>
-      {loading || error ? (
+      {(loading && !products.length) || error ? (
         <LoadState
           loading={loading}
           error={error ? "load" : null}
@@ -846,7 +899,7 @@ export default function Home() {
       style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top }}
     >
       <HomeRefreshScroll
-        onRefresh={load}
+        onRefresh={refresh}
         renderFeed={(scrollProps) => (
           <ProductFeed
             scrollProps={{
@@ -873,6 +926,7 @@ export default function Home() {
 
 const s = StyleSheet.create({
   feedContent: { paddingBottom: 24 },
+  refreshNotice: { paddingHorizontal: 12, paddingVertical: 10 },
   feedRow: { paddingHorizontal: 12, paddingBottom: 8 },
   desktopContainer: {
     width: "100%",
