@@ -144,6 +144,13 @@ interface RequestOptions {
   auth?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
+  revalidate?: boolean;
+}
+
+export class ApiResponseError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
 }
 
 async function fetchWithTimeout(
@@ -188,6 +195,7 @@ export async function apiRequest<T = unknown>(
       {
         method,
         signal: options.signal,
+        ...(options.revalidate && Platform.OS === "web" ? { cache: "no-store" } : {}),
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
       },
@@ -215,7 +223,7 @@ export async function apiRequest<T = unknown>(
         errorMessage = errData.error ?? errData.message ?? errorMessage;
       }
     } catch {}
-    throw new Error(errorMessage);
+    throw new ApiResponseError(errorMessage, res.status);
   }
 
   // Handle 204 No Content
@@ -234,23 +242,26 @@ export async function apiRequest<T = unknown>(
 export const api = {
   // Storefront & Offers (with instant bundled demo fallback)
   storefront: {
-    get: async () => {
+    get: async (allowFallback = true) => {
       try {
         return await apiRequest<typeof DEMO_STOREFRONT>("/storefront", {
           auth: false,
+          revalidate: !allowFallback,
         });
-      } catch {
+      } catch (error) {
+        if (!allowFallback) throw error;
         return DEMO_STOREFRONT;
       }
     },
-    offers: async () => {
+    offers: async (allowFallback = true) => {
       try {
         const list = await apiRequest<typeof DEMO_OFFERS>(
           "/storefront/offers",
-          { auth: false },
+          { auth: false, revalidate: !allowFallback },
         );
-        return list.length > 0 ? list : DEMO_OFFERS;
-      } catch {
+        return list.length > 0 || !allowFallback ? list : DEMO_OFFERS;
+      } catch (error) {
+        if (!allowFallback) throw error;
         return DEMO_OFFERS;
       }
     },
@@ -312,7 +323,7 @@ export const api = {
           page: number;
           limit: number;
           hasMore?: boolean;
-        }>(`/products${qs}`, { auth: false, signal });
+        }>(`/products${qs}`, { auth: false, signal, revalidate: !allowFallback });
         if (
           allowFallback &&
           res.data.length === 0 &&
@@ -375,14 +386,16 @@ export const api = {
 
   // Categories
   categories: {
-    list: async (allowFallback = true) => {
+    list: async (allowFallback = true, signal?: AbortSignal) => {
       try {
         const list = await apiRequest<ApiCategory[]>("/categories", {
           auth: false,
+          signal,
+          revalidate: !allowFallback,
         });
         return list.length > 0 || !allowFallback ? list : (DEMO_CATEGORIES as ApiCategory[]);
       } catch (error) {
-        if (!allowFallback) throw error;
+        if (signal?.aborted || !allowFallback) throw error;
         return DEMO_CATEGORIES as ApiCategory[];
       }
     },
@@ -390,12 +403,16 @@ export const api = {
 
   // Banners
   banners: {
-    list: async (allowFallback = true) => {
+    list: async (allowFallback = true, signal?: AbortSignal) => {
       try {
-        const list = await apiRequest<ApiBanner[]>("/banners", { auth: false });
+        const list = await apiRequest<ApiBanner[]>("/banners", {
+          auth: false,
+          signal,
+          revalidate: !allowFallback,
+        });
         return list.length > 0 || !allowFallback ? list : (DEMO_BANNERS as ApiBanner[]);
       } catch (error) {
-        if (!allowFallback) throw error;
+        if (signal?.aborted || !allowFallback) throw error;
         return DEMO_BANNERS as ApiBanner[];
       }
     },

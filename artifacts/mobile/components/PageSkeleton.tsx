@@ -111,7 +111,7 @@ export function PageSkeleton({
       body = (
         <>
           {!contentOnly && header}
-          {block(width - 28)}
+          {block(Math.round(width * 1.31), "100%", 8)}
           {block(16, "34%")}
           {block(22, "82%")}
           {block(20, "41%")}

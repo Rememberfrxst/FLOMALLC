@@ -364,7 +364,7 @@ const s = StyleSheet.create({
     borderRadius: 13,
     backgroundColor: "#111111",
     flexShrink: 0,
-    marginRight: 2,
+    marginRight: 0,
     alignItems: "center",
     justifyContent: "center",
   },

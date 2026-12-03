@@ -35,6 +35,7 @@ import CampaignCarousel, {
 } from "@/components/CampaignCarousel";
 import CategoryThumbnail from "@/components/CategoryThumbnail";
 import StorefrontSkeleton from "@/components/StorefrontSkeleton";
+import { ProductGridSkeleton } from "@/components/SkeletonLoader";
 import ProductFiltersBar, { ProductFilters } from "@/components/ProductFilters";
 import { useColors } from "@/hooks/useColors";
 import { useDesktopWeb } from "@/hooks/useDesktopWeb";
@@ -44,6 +45,7 @@ import { useOffers } from "@/hooks/useOffers";
 import { DesktopStoreFooter } from "@/components/DesktopStoreFooter";
 import {
   api,
+  ApiResponseError,
   ApiProduct,
   ApiCategory,
   ApiBanner,
@@ -106,6 +108,21 @@ function getPriceLabel(product: ApiProduct): string {
   return discount > 0 ? `${discount}% off` : formatPrice(price);
 }
 
+async function retryCatalogue<T>(read: () => Promise<T>, signal: AbortSignal) {
+  try {
+    return await read();
+  } catch (error) {
+    if (
+      signal.aborted ||
+      (error instanceof ApiResponseError &&
+        error.status < 500 &&
+        error.status !== 408)
+    )
+      throw error;
+    return read();
+  }
+}
+
 export default function Home() {
   const c = useColors();
   const insets = useSafeAreaInsets();
@@ -115,11 +132,12 @@ export default function Home() {
   const offers = useOffers();
   const queryClient = useQueryClient();
   const requestSequence = useRef(0);
+  const request = useRef<AbortController | null>(null);
   const pendingPage = useRef<number | null>(null);
   const homeMetadata = useRef<{
-    categories: ApiCategory[];
-    banners: ApiBanner[];
-  } | null>(null);
+    categories?: ApiCategory[];
+    banners?: ApiBanner[];
+  }>({});
   const catalogueTop = useRef(Infinity);
   const scrollOffset = useRef(0);
   const headerPhaseRef = useRef<"hero" | "browse" | "catalogue">("hero");
@@ -159,74 +177,90 @@ export default function Home() {
     async (mode: "browse" | "refresh" = "browse") => {
       const refreshing = mode === "refresh";
       const sequence = ++requestSequence.current;
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      const { signal } = controller;
       pendingPage.current = null;
       setFetchingMore(false);
       setPageError(false);
       setRefreshError(false);
       setLoading(true);
       setError(false);
-      try {
-        const catalogueRequest = api.products.list(
-          { ...params, limit: 20 },
-          undefined,
-          !refreshing,
-        );
-        const metadataRequest =
-          refreshing || !homeMetadata.current
-            ? Promise.all([
-                api.categories.list(!refreshing),
-                api.banners.list(!refreshing),
-              ]).then(([categories, banners]) => ({ categories, banners }))
-            : Promise.resolve(homeMetadata.current);
-        const unfilteredPopular =
-          params.sort === "popular" &&
-          params.minPrice === undefined &&
-          params.maxPrice === undefined &&
-          !params.inStock;
-        const [p, metadata, n, top] = await Promise.all([
+      const readCatalogue = () =>
+        api.products.list({ ...params, limit: 20 }, signal, !refreshing);
+      const catalogueRequest = refreshing
+        ? retryCatalogue(readCatalogue, signal)
+        : readCatalogue();
+      const unfilteredPopular =
+        params.sort === "popular" &&
+        params.minPrice === undefined &&
+        params.maxPrice === undefined &&
+        !params.inStock;
+      const freshSettings = refreshing
+        ? Promise.allSettled([
+            queryClient.fetchQuery({
+              queryKey: ["storefront"],
+              queryFn: () => api.storefront.get(false),
+              staleTime: 0,
+            }),
+            queryClient.fetchQuery({
+              queryKey: ["offers"],
+              queryFn: () => api.storefront.offers(false),
+              staleTime: 0,
+            }),
+          ])
+        : undefined;
+      const [catalogueUpdate, categories, banners, arrivals, bestSellers] =
+        await Promise.allSettled([
           catalogueRequest,
-          metadataRequest,
+          !refreshing && homeMetadata.current.categories
+            ? Promise.resolve(homeMetadata.current.categories)
+            : api.categories.list(!refreshing, signal),
+          !refreshing && homeMetadata.current.banners
+            ? Promise.resolve(homeMetadata.current.banners)
+            : api.banners.list(!refreshing, signal),
           api.products.list(
             { category: active, sort: "newest", limit: 8 },
-            undefined,
+            signal,
             !refreshing,
           ),
           unfilteredPopular
             ? catalogueRequest
             : api.products.list(
                 { category: active, sort: "popular", limit: 12 },
-                undefined,
+                signal,
                 !refreshing,
               ),
+          freshSettings,
         ]);
-        if (sequence !== requestSequence.current) return;
+
+      if (signal.aborted || sequence !== requestSequence.current) return;
+      if (catalogueUpdate.status === "fulfilled") {
+        const p = catalogueUpdate.value;
         setCatalogue(
           p.data.map((product) => ({ product, card: mapApiProduct(product) })),
         );
-        homeMetadata.current = metadata;
-        setCats(metadata.categories);
-        setBanners(metadata.banners);
-        setNewest(n.data);
-        setBest(top.data.slice(0, 12));
         setPage(1);
         setMore(p.hasMore ?? p.data.length === 20);
-        if (refreshing) {
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ["storefront"] }),
-            queryClient.invalidateQueries({ queryKey: ["offers"] }),
-          ]);
-        }
-      } catch {
-        if (sequence === requestSequence.current) {
-          if (refreshing) setRefreshError(true);
-          else setError(true);
-        }
-      } finally {
-        if (sequence === requestSequence.current) {
-          setLoading(false);
-          setInitialLoad(false);
-        }
+      } else if (refreshing) {
+        setRefreshError(true);
+      } else {
+        setError(true);
       }
+      if (categories.status === "fulfilled") {
+        homeMetadata.current.categories = categories.value;
+        setCats(categories.value);
+      }
+      if (banners.status === "fulfilled") {
+        homeMetadata.current.banners = banners.value;
+        setBanners(banners.value);
+      }
+      if (arrivals.status === "fulfilled") setNewest(arrivals.value.data);
+      if (bestSellers.status === "fulfilled")
+        setBest(bestSellers.value.data.slice(0, 12));
+      setLoading(false);
+      setInitialLoad(false);
     },
     [params, active, queryClient],
   );
@@ -236,6 +270,7 @@ export default function Home() {
     void load();
     return () => {
       requestSequence.current++;
+      request.current?.abort();
     };
   }, [load]);
 
@@ -732,7 +767,7 @@ export default function Home() {
             accessibilityLiveRegion="polite"
             style={{ color: c.mutedForeground }}
           >
-            Couldn’t refresh. Tap to retry.
+            Showing saved products. Tap to try loading the latest styles.
           </Text>
         </TouchableOpacity>
       )}
@@ -814,6 +849,7 @@ export default function Home() {
         products={newest}
         background={require("../../assets/collections/floral.webp")}
         size={width}
+        portraitCarousel
         onShopAll={shopNewArrivals}
       />
       <HomeCollection
@@ -875,6 +911,7 @@ export default function Home() {
       ) : !products.length ? (
         <LoadState empty="No products match these filters" />
       ) : null}
+      {fetchingMore && <ProductGridSkeleton rows={1} />}
       {more && !loading && !error && (
         <TouchableOpacity
           accessibilityRole="button"

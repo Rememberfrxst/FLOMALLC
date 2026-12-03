@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, StyleSheet, View } from "react-native";
 import type { DimensionValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
+import { useTheme } from "@/context/ThemeContext";
 
 import { Shimmer } from "./SkeletonLoader";
 
@@ -69,9 +70,10 @@ export default function StorefrontSkeleton({
   heroHeight: number;
 }) {
   const colors = useColors();
+  const { resolvedTheme } = useTheme();
   const { top } = useSafeAreaInsets();
   const Motion = desktop ? DesktopPulse : Shimmer;
-  const fill = colors.background === "#FFFFFF" ? "#DFE7ED" : colors.border;
+  const fill = resolvedTheme === "light" ? "#DFE7ED" : colors.border;
   const block = (
     height: number,
     width: DimensionValue = "100%",
@@ -91,9 +93,12 @@ export default function StorefrontSkeleton({
     >
       <Motion>
         <View style={styles.header}>
-          {block(25, 55)}
-          <View style={{ flex: 1 }}>{block(desktop ? 36 : 32, "100%", desktop ? 6 : 16)}</View>
+          {block(28, desktop ? 55 : 28, 8)}
+          <View style={{ flex: 1 }}>
+            {block(desktop ? 36 : 32, "100%", desktop ? 6 : 16)}
+          </View>
           {block(26, 26, 13)}
+          {!desktop && block(26, 26, 13)}
         </View>
         <View style={styles.row}>
           {departments.map((index) => (
@@ -103,7 +108,9 @@ export default function StorefrontSkeleton({
           ))}
         </View>
         {block(heroHeight, "100%", 0)}
-        {!desktop && <View style={{ marginTop: 8 }}>{block(54, "100%", 0)}</View>}
+        {!desktop && (
+          <View style={{ marginTop: 8 }}>{block(44, "100%", 0)}</View>
+        )}
         <View style={styles.row}>
           {block(16, "62%")}
           {block(16, "23%")}
@@ -130,7 +137,13 @@ export default function StorefrontSkeleton({
         <View style={styles.row}>
           {departments.slice(0, desktop ? 4 : 2).map((index) => (
             <View key={index} style={[styles.column, styles.product]}>
-              {block(160)}
+              <View
+                style={{
+                  aspectRatio: desktop ? 0.78 : 9 / 16,
+                  backgroundColor: fill,
+                  borderRadius: 10,
+                }}
+              />
               {block(12, "70%")}
             </View>
           ))}

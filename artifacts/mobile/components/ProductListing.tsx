@@ -307,6 +307,7 @@ export default function ProductListing({
             ) : !items.length ? (
               <LoadState empty="No products match your search" />
             ) : null}
+            {fetchingMore && <ProductGridSkeleton rows={1} />}
             {more && (
               <TouchableOpacity onPress={loadMore} disabled={fetchingMore} style={sMobile.more}>
                 <Text style={{ color: c.foreground, fontSize: 13 }}>
